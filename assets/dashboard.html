@@ -103,7 +103,7 @@ pre{margin:6px 0 0;background:#090b0e;border:1px solid var(--line);border-radius
     <div class="stats">
       <div class="stat"><b id="stReady">0 / 0</b><span data-i18n="statReady">Ready models</span></div>
       <div class="stat"><b id="stReqs">0</b><span data-i18n="statReqs">Requests</span></div>
-      <div class="stat"><b id="stBat">--%</b><span data-i18n="statBat">Battery</span></div>
+      <div class="stat"><b id="stBat">--%</b><span id="stBatLbl" data-i18n="statBat">Battery</span></div>
     </div>
   </div>
 
@@ -121,7 +121,7 @@ pre{margin:6px 0 0;background:#090b0e;border:1px solid var(--line);border-radius
           <div style="font-size:11px;color:var(--muted);margin-bottom:4px" data-i18n="pinnedLabel">Pinned model (default: auto)</div>
           <input id="pinnedInput" value="auto" onchange="saveSettings({pinnedModel:this.value})">
         </div>
-        <div style="width:92px">
+        <div id="portWrap" style="width:92px">
           <div style="font-size:11px;color:var(--muted);margin-bottom:4px" data-i18n="portLabel">LAN Port</div>
           <input id="portInput" type="number" value="8787" onchange="saveSettings({port:parseInt(this.value,10)||8787})">
         </div>
@@ -130,7 +130,7 @@ pre{margin:6px 0 0;background:#090b0e;border:1px solid var(--line);border-radius
         <div><b data-i18n="authTitle">Bearer / X-API-Key Auth</b><div class="item-sub" data-i18n="authSub">Require LAN key on /v1/*</div></div>
         <input id="chkAuth" type="checkbox" onchange="saveSettings({requireAuth:this.checked})">
       </div>
-      <div class="toggle">
+      <div class="toggle" id="batGuardRow">
         <div><b data-i18n="batTitle">Battery Guard (≤10%)</b><div class="item-sub" data-i18n="batSub">Stop server on low battery</div></div>
         <input id="chkBat" type="checkbox" onchange="saveSettings({batteryGuard:this.checked})">
       </div>
@@ -240,6 +240,7 @@ const I18N = {
     statReady: 'Gotowe modele',
     statReqs: 'Zapytania',
     statBat: 'Bateria',
+    statProvs: 'Aktywni prov.',
     routingTitle: 'Profil routingu ("model": "auto")',
     modeSmart: 'Najmądrzejszy',
     modeFast: 'Najszybszy',
@@ -330,6 +331,7 @@ const I18N = {
     statReady: 'Ready models',
     statReqs: 'Requests',
     statBat: 'Battery',
+    statProvs: 'Active prov.',
     routingTitle: 'Routing profile ("model": "auto")',
     modeSmart: 'Smartest',
     modeFast: 'Fastest',
@@ -461,7 +463,28 @@ function toast(msg){
 function copyVal(txt){
   if (!txt) return;
   if (isNative) { window.AndroidBridge.copyText(txt); return; }
-  navigator.clipboard?.writeText(txt).then(()=>toast(t('copied'))).catch(()=>toast(t('copyManual')));
+  const fallback = () => {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = txt;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '-9999px';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      ta.setSelectionRange(0, txt.length);
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      toast(ok ? t('copied') : t('copyManual'));
+    } catch(e) { toast(t('copyManual')); }
+  };
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(txt).then(()=>toast(t('copied'))).catch(fallback);
+  } else {
+    fallback();
+  }
 }
 
 let currentTab = 'server';
@@ -701,7 +724,19 @@ function renderAll(){
   document.getElementById('uniKey').textContent = state.unifiedKey;
   document.getElementById('stReady').textContent = state.readyModelCount + ' / ' + state.totalModelCount;
   document.getElementById('stReqs').textContent = state.totalRequests;
-  document.getElementById('stBat').textContent = state.batteryPercent >= 0 ? (state.batteryPercent + '%' + (state.charging ? ' ⚡' : '')) : '--';
+  const isServer = !isNative && (state.batteryPercent < 0 || state.serverMode);
+  const batRow = document.getElementById('batGuardRow');
+  const portWrap = document.getElementById('portWrap');
+  if (batRow) batRow.style.display = isServer ? 'none' : '';
+  if (portWrap) portWrap.style.display = isServer ? 'none' : '';
+  if (isServer) {
+    const activeProvs = (state.providers || []).filter(p => p.ready).length;
+    document.getElementById('stBat').textContent = activeProvs + ' / ' + (state.providers || []).length;
+    document.getElementById('stBatLbl').textContent = t('statProvs');
+  } else {
+    document.getElementById('stBat').textContent = state.batteryPercent >= 0 ? (state.batteryPercent + '%' + (state.charging ? ' ⚡' : '')) : '--';
+    document.getElementById('stBatLbl').textContent = t('statBat');
+  }
 
   ['smart','fast','reliable'].forEach(m=>{
     document.getElementById('mode-'+m).className = (state.routingMode === m) ? 'active' : '';

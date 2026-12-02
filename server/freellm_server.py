@@ -424,13 +424,13 @@ class ServerStore:
                     added_keys += 1
         return {"ok": True, "addedKeys": added_keys, "addedProviders": added_provs}
 
-    def build_state(self, host_header=""):
+    def build_state(self, host_header="", proto="http"):
         with self.lock:
             now = time.time()
             if PUBLIC_URL:
                 base_url = f"{PUBLIC_URL}/v1"
             elif host_header:
-                base_url = f"http://{host_header}/v1"
+                base_url = f"{proto}://{host_header}/v1"
             else:
                 base_url = f"http://{get_local_ip()}:{PORT}/v1"
 
@@ -485,6 +485,7 @@ class ServerStore:
 
             return {
                 "running": True,
+                "serverMode": True,
                 "port": PORT,
                 "lanIp": get_local_ip(),
                 "baseUrl": base_url,
@@ -1009,6 +1010,12 @@ def make_handler(store, router):
                 return True
             return False
 
+        def _req_proto(self):
+            xfp = (self.headers.get("X-Forwarded-Proto") or "").lower()
+            if xfp == "https" or "https" in (self.headers.get("CF-Visitor") or "").lower():
+                return "https"
+            return "http"
+
         def _norm_path(self):
             p = self.path.split("?", 1)[0]
             if p.startswith("/v1/v1/"):
@@ -1036,7 +1043,7 @@ def make_handler(store, router):
             if path == "/admin/state":
                 if not self._check_admin_auth():
                     return
-                self._send_json(200, store.build_state(self.headers.get("Host", "")))
+                self._send_json(200, store.build_state(self.headers.get("Host", ""), self._req_proto()))
                 return
             if path == "/admin/export-keys":
                 if not self._check_admin_auth():
@@ -1088,13 +1095,14 @@ def make_handler(store, router):
             except Exception:
                 req = {}
             host_h = self.headers.get("Host", "")
+            proto = self._req_proto()
             if path == "/admin/keys":
                 plat = req.get("platform", "")
                 if req.get("action") == "remove":
                     store.remove_key(plat, int(req.get("index", 0)))
                 else:
                     store.add_key(plat, req.get("apiKey", ""))
-                self._send_json(200, store.build_state(host_h))
+                self._send_json(200, store.build_state(host_h, proto))
                 return
             if path == "/admin/settings":
                 if "routingMode" in req and req["routingMode"] in ("smart", "fast", "reliable"):
@@ -1106,20 +1114,20 @@ def make_handler(store, router):
                 if req.get("regenerateKey"):
                     store.config["unifiedKey"] = "fla_lan_" + secrets.token_hex(18)
                 store._save_config()
-                self._send_json(200, store.build_state(host_h))
+                self._send_json(200, store.build_state(host_h, proto))
                 return
             if path == "/admin/custom-provider":
                 if req.get("action") == "delete":
                     store.delete_custom_provider(req.get("id", ""))
                 else:
                     store.add_custom_provider(req.get("id", ""), req.get("name", ""), req.get("baseUrl", ""), req.get("apiKey", ""), req.get("defaultModel", ""))
-                self._send_json(200, store.build_state(host_h))
+                self._send_json(200, store.build_state(host_h, proto))
                 return
             if path == "/admin/import-keys":
                 try:
                     raw = req["raw"] if "raw" in req else body
                     res = store.import_keys_bundle(raw)
-                    res["state"] = store.build_state(host_h)
+                    res["state"] = store.build_state(host_h, proto)
                     self._send_json(200, res)
                 except Exception as e:
                     self._send_json(400, {"ok": False, "error": str(e)})
