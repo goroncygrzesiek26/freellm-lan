@@ -167,6 +167,16 @@ pre{margin:6px 0 0;background:#090b0e;border:1px solid var(--line);border-radius
   <!-- PANE 2: KEYS -->
   <div id="pane-keys" class="pane">
     <div class="card">
+      <h3 data-i18n="impExpTitle">Export / Import keys (JSON or .env)</h3>
+      <div class="row-wrap" style="margin-bottom:8px">
+        <button class="btn btn-sm" data-i18n="expCopyBtn" onclick="exportKeys(true)">📋 Copy JSON</button>
+        <button class="btn btn-sm" data-i18n="expShowBtn" onclick="exportKeys(false)">👁 Show JSON</button>
+        <button class="btn btn-primary btn-sm" data-i18n="impRunBtn" onclick="importKeys()">⬆ Import</button>
+      </div>
+      <textarea id="keysIoBox" rows="4" data-i18n-ph="keysIoPh" placeholder='Paste JSON export or .env lines (e.g. GOOGLE_API_KEY=..., GROQ_API_KEY=...)'></textarea>
+    </div>
+
+    <div class="card">
       <h3 data-i18n="keysTitle">Provider keys (BYOK + keyless)</h3>
       <div class="row" style="margin-bottom:10px">
         <input id="provSearch" data-i18n-ph="provSearchPh" placeholder="Search provider (e.g. groq, google, nvidia, openrouter)…" oninput="renderProviders()">
@@ -249,6 +259,13 @@ const I18N = {
     sendBtn: 'Wyślij',
     examplesTitle: 'Przykłady użycia (OpenAI + Anthropic)',
     snipHello: 'Cześć!',
+    impExpTitle: 'Eksport / Import kluczy (JSON lub .env)',
+    expCopyBtn: '📋 Kopiuj JSON',
+    expShowBtn: '👁 Pokaż JSON',
+    impRunBtn: '⬆ Importuj',
+    keysIoPh: 'Wklej eksport JSON albo linie .env (np. GOOGLE_API_KEY=..., GROQ_API_KEY=...)',
+    pasteImport: 'Wklej JSON lub linie .env do importu',
+    importedMsg: (k, p) => `Zaimportowano: ${k} kluczy` + (p ? `, ${p} endpointów` : ''),
     keysTitle: 'Klucze providerów (BYOK + bezkluczowe)',
     provSearchPh: 'Szukaj providera (np. groq, google, nvidia, openrouter)…',
     customTitle: 'Dodaj własny endpoint OpenAI-compatible (np. Ollama)',
@@ -332,6 +349,13 @@ const I18N = {
     sendBtn: 'Send',
     examplesTitle: 'Usage examples (OpenAI + Anthropic)',
     snipHello: 'Hello!',
+    impExpTitle: 'Export / Import keys (JSON or .env)',
+    expCopyBtn: '📋 Copy JSON',
+    expShowBtn: '👁 Show JSON',
+    impRunBtn: '⬆ Import',
+    keysIoPh: 'Paste JSON export or .env lines (e.g. GOOGLE_API_KEY=..., GROQ_API_KEY=...)',
+    pasteImport: 'Paste JSON or .env lines to import',
+    importedMsg: (k, p) => `Imported: ${k} keys` + (p ? `, ${p} endpoints` : ''),
     keysTitle: 'Provider keys (BYOK + keyless)',
     provSearchPh: 'Search provider (e.g. groq, google, nvidia, openrouter)…',
     customTitle: 'Add custom OpenAI-compatible endpoint (e.g. Ollama)',
@@ -515,6 +539,41 @@ async function removeKey(pid, idx){
     : await apiPost('/admin/keys', {action:'remove', platform:pid, index:idx});
   renderAll();
   toast(t('removedKey')+(idx+1)+' ('+pid+')');
+}
+
+async function exportKeys(andCopy){
+  try {
+    let txt = '';
+    if (isNative) {
+      txt = window.AndroidBridge.exportKeys();
+    } else {
+      const r = await fetch('/admin/export-keys');
+      txt = await r.text();
+    }
+    const box = document.getElementById('keysIoBox');
+    if (box) box.value = txt;
+    if (andCopy) copyVal(txt);
+    else toast('JSON');
+  } catch(e) { toast(t('errPrefix') + e); }
+}
+
+async function importKeys(){
+  const box = document.getElementById('keysIoBox');
+  const raw = box ? box.value.trim() : '';
+  if (!raw) { toast(t('pasteImport')); return; }
+  try {
+    const res = isNative
+      ? JSON.parse(window.AndroidBridge.importKeys(raw))
+      : await apiPost('/admin/import-keys', {raw});
+    if (res.ok) {
+      if (res.state) state = res.state;
+      if (box) box.value = '';
+      renderAll();
+      toast(t('importedMsg')(res.addedKeys || 0, res.addedProviders || 0));
+    } else {
+      toast(t('errPrefix') + (res.error || 'invalid'));
+    }
+  } catch(e) { toast(t('errPrefix') + e); }
 }
 
 async function testKey(pid){

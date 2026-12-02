@@ -120,6 +120,26 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String exportKeys() {
+            try {
+                return store.exportKeysJson().toString(2);
+            } catch (Exception e) {
+                return "{\"error\":" + JSONObject.quote(e.getMessage()) + "}";
+            }
+        }
+
+        @JavascriptInterface
+        public String importKeys(String raw) {
+            try {
+                JSONObject res = store.importKeysBundle(raw);
+                res.put("state", store.buildStateJson());
+                return res.toString();
+            } catch (Exception e) {
+                return "{\"ok\":false,\"error\":" + JSONObject.quote(e.getMessage()) + "}";
+            }
+        }
+
+        @JavascriptInterface
         public String testKey(String platform) {
             return router.testProviderKey(platform).toString();
         }

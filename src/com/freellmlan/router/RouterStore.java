@@ -710,6 +710,122 @@ public class RouterStore {
         return root;
     }
 
+    public synchronized JSONObject exportKeysJson() throws Exception {
+        JSONObject out = new JSONObject();
+        out.put("format", "freellm-lan-keys-v1");
+        JSONObject keysObj = new JSONObject();
+        for (ProviderInfo p : providers.values()) {
+            List<String> ks = getApiKeys(p.id);
+            if (!ks.isEmpty()) {
+                JSONArray arr = new JSONArray();
+                for (String k : ks) arr.put(k);
+                keysObj.put(p.id, arr);
+            }
+        }
+        out.put("keys", keysObj);
+        try {
+            out.put("customProviders", new JSONArray(prefs.getString("custom_providers_json", "[]")));
+        } catch (Exception e) {
+            out.put("customProviders", new JSONArray());
+        }
+        return out;
+    }
+
+    public synchronized JSONObject importKeysBundle(String raw) throws Exception {
+        int addedKeys = 0;
+        int addedProviders = 0;
+        String text = raw == null ? "" : raw.trim();
+        if (text.isEmpty()) throw new Exception("Empty input");
+
+        if (text.startsWith("{")) {
+            JSONObject root = new JSONObject(text);
+            // Import customProviders first if present
+            JSONArray cps = root.optJSONArray("customProviders");
+            if (cps != null) {
+                for (int i = 0; i < cps.length(); i++) {
+                    JSONObject cp = cps.optJSONObject(i);
+                    if (cp == null) continue;
+                    String baseUrl = cp.optString("baseUrl", "").trim();
+                    if (baseUrl.isEmpty()) continue;
+                    addCustomProvider(
+                            cp.optString("id", ""),
+                            cp.optString("name", ""),
+                            baseUrl,
+                            cp.optString("apiKey", ""),
+                            cp.optString("defaultModel", "")
+                    );
+                    addedProviders++;
+                }
+            }
+            // Import keys map (supports {"keys": {"google": [...]}} or direct {"google": [...]})
+            JSONObject keysObj = root.has("keys") ? root.optJSONObject("keys") : root;
+            if (keysObj != null) {
+                java.util.Iterator<String> it = keysObj.keys();
+                while (it.hasNext()) {
+                    String pid = it.next().trim().toLowerCase();
+                    if ("format".equals(pid) || "customproviders".equals(pid)) continue;
+                    Object val = keysObj.opt(pid);
+                    List<String> before = getApiKeys(pid);
+                    if (val instanceof JSONArray) {
+                        JSONArray arr = (JSONArray) val;
+                        for (int i = 0; i < arr.length(); i++) {
+                            String k = arr.optString(i, "").trim();
+                            if (!k.isEmpty() && !before.contains(k)) {
+                                addApiKey(pid, k);
+                                before.add(k);
+                                addedKeys++;
+                            }
+                        }
+                    } else if (val instanceof String) {
+                        String k = ((String) val).trim();
+                        if (!k.isEmpty() && !before.contains(k)) {
+                            addApiKey(pid, k);
+                            addedKeys++;
+                        }
+                    }
+                }
+            }
+        } else {
+            // Parse .env / key=value lines (e.g. GOOGLE_API_KEY=..., GROQ_API_KEY=..., xkiro=sk-...)
+            String[] lines = text.split("\\r?\\n");
+            for (String line : lines) {
+                String l = line.trim();
+                if (l.isEmpty() || l.startsWith("#")) continue;
+                if (l.startsWith("export ")) l = l.substring(7).trim();
+                int eq = l.indexOf('=');
+                if (eq <= 0) continue;
+                String rawKey = l.substring(0, eq).trim().toLowerCase();
+                String val = l.substring(eq + 1).trim();
+                if ((val.startsWith("\"") && val.endsWith("\"")) || (val.startsWith("'") && val.endsWith("'"))) {
+                    if (val.length() >= 2) val = val.substring(1, val.length() - 1);
+                }
+                if (val.isEmpty()) continue;
+
+                // Normalize common env names to provider IDs
+                String pid = rawKey
+                        .replace("_api_key", "")
+                        .replace("_key", "")
+                        .replace("_token", "")
+                        .replaceAll("_[0-9]+$", "");
+                if ("gemini".equals(pid)) pid = "google";
+                if ("nvapi".equals(pid) || "nvidia_nim".equals(pid)) pid = "nvidia";
+                if ("hf".equals(pid)) pid = "huggingface";
+
+                List<String> before = getApiKeys(pid);
+                if (!before.contains(val)) {
+                    addApiKey(pid, val);
+                    addedKeys++;
+                }
+            }
+        }
+
+        JSONObject res = new JSONObject();
+        res.put("ok", true);
+        res.put("addedKeys", addedKeys);
+        res.put("addedProviders", addedProviders);
+        return res;
+    }
+
     private static String maskKey(String k) {
         if (k == null || k.isEmpty()) return "";
         if (k.length() <= 8) return "••••";

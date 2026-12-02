@@ -127,7 +127,7 @@ public class LanHttpServer {
                 JSONObject pong = new JSONObject();
                 pong.put("ok", true);
                 pong.put("service", "FreeLLM LAN");
-                pong.put("version", "1.2.2");
+                pong.put("version", "1.3.0");
                 pong.put("modelsReady", store.buildStateJson().optInt("readyModelCount", 0));
                 sendJson(out, 200, pong.toString());
                 return;
@@ -245,6 +245,22 @@ public class LanHttpServer {
                 );
             }
             sendJson(out, 200, store.buildStateJson().toString());
+            return;
+        }
+        if ("GET".equals(method) && "/admin/export-keys".equals(path)) {
+            sendJson(out, 200, store.exportKeysJson().toString(2));
+            return;
+        }
+        if ("POST".equals(method) && "/admin/import-keys".equals(path)) {
+            try {
+                JSONObject req = new JSONObject(bodyStr);
+                String raw = req.has("raw") ? req.optString("raw", "") : bodyStr;
+                JSONObject res = store.importKeysBundle(raw);
+                res.put("state", store.buildStateJson());
+                sendJson(out, 200, res.toString());
+            } catch (Exception e) {
+                sendJson(out, 400, "{\"ok\":false,\"error\":" + JSONObject.quote(e.getMessage()) + "}");
+            }
             return;
         }
         if ("POST".equals(method) && "/admin/sync-catalog".equals(path)) {
