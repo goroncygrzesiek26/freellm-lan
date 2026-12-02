@@ -20,7 +20,7 @@ Provider and model catalog metadata is derived from [tashfeenahmed/freellmapi](h
   - Add multiple API keys for the same provider (e.g., Google AI Studio, Groq, NVIDIA NIM, OpenRouter, Cerebras, Mistral).
   - Requests rotate round-robin across active keys; if key #1 hits `429`, only that key enters cooldown and the router immediately retries on key #2 of the same provider before failing over.
 - **Keyless & BYOK catalog:**
-  - 46 preconfigured providers & 426 chat models (including keyless gateways like OVHcloud, Kilo Gateway, AI Horde, Airforce, Pollinations).
+  - 47 preconfigured providers & 429 chat models (including 6 keyless gateways: OVHcloud, Kilo Gateway, LLM7.io, AI Horde, Airforce, Pollinations — 73 ready models out-of-the-box).
   - Add custom OpenAI-compatible endpoints (e.g., local Ollama).
   - One-tap catalog sync from `https://api.freellmapi.co/v1/latest`.
 - **Android background reliability:**

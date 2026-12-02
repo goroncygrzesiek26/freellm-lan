@@ -38,6 +38,7 @@ public class RouterStore {
         public boolean keyless;
         public boolean custom;
         public String keyUrl;
+        public String defaultKey = "";
     }
 
     public static class ModelInfo {
@@ -274,18 +275,76 @@ public class RouterStore {
         providers.clear();
         models.clear();
         try {
-            String raw = null;
+            String bundledRaw = readStream(appContext.getAssets().open("catalog.json"));
             File synced = new File(appContext.getFilesDir(), "catalog_synced.json");
             if (synced.exists() && synced.length() > 100) {
-                raw = readStream(new FileInputStream(synced));
+                String syncedRaw = readStream(new FileInputStream(synced));
+                parseCatalogJson(syncedRaw);
+                mergeMissingBundled(bundledRaw);
             } else {
-                raw = readStream(appContext.getAssets().open("catalog.json"));
+                parseCatalogJson(bundledRaw);
             }
-            parseCatalogJson(raw);
             loadCustomProviders();
         } catch (Exception e) {
             lastServerError = "Catalog load error: " + e.getMessage();
         }
+    }
+
+    private void mergeMissingBundled(String bundledRaw) {
+        try {
+            JSONObject root = new JSONObject(bundledRaw);
+            JSONArray pArr = root.optJSONArray("providers");
+            java.util.Set<String> addedProviders = new java.util.HashSet<>();
+            if (pArr != null) {
+                for (int i = 0; i < pArr.length(); i++) {
+                    JSONObject o = pArr.getJSONObject(i);
+                    String id = o.getString("id");
+                    if (!providers.containsKey(id)) {
+                        ProviderInfo p = new ProviderInfo();
+                        p.id = id;
+                        p.name = o.optString("name", p.id);
+                        p.baseUrl = o.optString("baseUrl", "").replaceAll("/+$", "");
+                        p.keyless = o.optBoolean("keyless", false);
+                        p.keyUrl = o.optString("keyUrl", "");
+                        p.defaultKey = o.optString("defaultKey", "");
+                        p.custom = false;
+                        if (!p.baseUrl.isEmpty()) {
+                            providers.put(p.id, p);
+                            addedProviders.add(p.id);
+                        }
+                    } else {
+                        // Ensure defaultKey from bundled catalog is preserved
+                        String dk = o.optString("defaultKey", "");
+                        if (!dk.isEmpty()) providers.get(id).defaultKey = dk;
+                    }
+                }
+            }
+            java.util.Set<String> existingPlatforms = new java.util.HashSet<>();
+            for (ModelInfo m : models) existingPlatforms.add(m.platform);
+            JSONArray mArr = root.optJSONArray("models");
+            if (mArr != null) {
+                for (int i = 0; i < mArr.length(); i++) {
+                    JSONObject o = mArr.getJSONObject(i);
+                    String pid = o.optString("platform", "");
+                    if (!providers.containsKey(pid)) continue;
+                    if (existingPlatforms.contains(pid) && !addedProviders.contains(pid)) continue;
+                    if (o.has("enabled") && !o.optBoolean("enabled", true)) continue;
+                    ModelInfo m = new ModelInfo();
+                    m.platform = pid;
+                    m.modelId = o.optString("modelId", "");
+                    if (m.modelId.isEmpty()) continue;
+                    m.displayName = o.optString("displayName", m.modelId);
+                    m.intelligenceRank = o.optInt("intelligenceRank", 999);
+                    m.speedRank = o.optInt("speedRank", 999);
+                    m.sizeLabel = o.optString("sizeLabel", "");
+                    m.contextWindow = o.optInt("contextWindow", 0);
+                    m.quotaLabel = o.optString("quotaLabel", "");
+                    m.supportsTools = o.optBoolean("supportsTools", false);
+                    m.supportsVision = o.optBoolean("supportsVision", false);
+                    models.add(m);
+                }
+            }
+        } catch (Exception ignored) {}
     }
 
     private void parseCatalogJson(String raw) throws Exception {
@@ -302,6 +361,7 @@ public class RouterStore {
                 p.baseUrl = o.optString("baseUrl", "").replaceAll("/+$", "");
                 p.keyless = o.optBoolean("keyless", false);
                 p.keyUrl = o.optString("keyUrl", "");
+                p.defaultKey = o.optString("defaultKey", "");
                 p.custom = false;
                 if (!p.baseUrl.isEmpty()) {
                     providers.put(p.id, p);

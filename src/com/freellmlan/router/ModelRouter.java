@@ -543,6 +543,8 @@ public class ModelRouter {
         conn.setRequestProperty("User-Agent", "FreeLLMLAN/1.0");
         if (key != null && !key.isEmpty()) {
             conn.setRequestProperty("Authorization", "Bearer " + key);
+        } else if (p.defaultKey != null && !p.defaultKey.isEmpty()) {
+            conn.setRequestProperty("Authorization", "Bearer " + p.defaultKey);
         }
         return conn;
     }
