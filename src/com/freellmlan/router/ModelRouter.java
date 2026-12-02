@@ -304,18 +304,19 @@ public class ModelRouter {
         return false;
     }
 
-    // Anthropic /v1/messages -> OpenAI /v1/chat/completions translation
+    // Anthropic /v1/messages -> OpenAI /v1/chat/completions translation (with full tool_use / tool_result)
     public JSONObject convertAnthropicToOpenAi(JSONObject anth) throws Exception {
         JSONObject oai = new JSONObject();
         oai.put("model", anth.optString("model", "auto"));
-        if (anth.has("max_tokens")) oai.put("max_tokens", anth.optInt("max_tokens", 1024));
-        if (anth.has("temperature")) oai.put("temperature", anth.optDouble("temperature", 0.7));
+        if (anth.has("max_tokens")) oai.put("max_tokens", anth.optInt("max_tokens", 2048));
+        if (anth.has("temperature") && !anth.isNull("temperature")) oai.put("temperature", anth.optDouble("temperature", 0.7));
+        if (anth.has("top_p") && !anth.isNull("top_p")) oai.put("top_p", anth.optDouble("top_p", 1.0));
+        if (anth.has("stop_sequences")) oai.put("stop", anth.optJSONArray("stop_sequences"));
         if (anth.has("stream")) oai.put("stream", anth.optBoolean("stream", false));
 
         JSONArray outMsgs = new JSONArray();
-        if (anth.has("system")) {
-            Object sys = anth.get("system");
-            String sysText = extractAnthropicText(sys);
+        if (anth.has("system") && !anth.isNull("system")) {
+            String sysText = extractAnthropicText(anth.get("system"));
             if (!sysText.isEmpty()) {
                 JSONObject sm = new JSONObject();
                 sm.put("role", "system");
@@ -328,27 +329,113 @@ public class ModelRouter {
         if (inMsgs != null) {
             for (int i = 0; i < inMsgs.length(); i++) {
                 JSONObject m = inMsgs.getJSONObject(i);
-                JSONObject om = new JSONObject();
-                om.put("role", m.optString("role", "user"));
-                om.put("content", extractAnthropicText(m.opt("content")));
-                outMsgs.put(om);
+                String role = m.optString("role", "user");
+                Object contentObj = m.opt("content");
+                if (contentObj instanceof JSONArray) {
+                    JSONArray arr = (JSONArray) contentObj;
+                    StringBuilder textBuf = new StringBuilder();
+                    JSONArray toolCalls = new JSONArray();
+                    List<JSONObject> toolResults = new ArrayList<>();
+
+                    for (int j = 0; j < arr.length(); j++) {
+                        JSONObject blk = arr.optJSONObject(j);
+                        if (blk == null) continue;
+                        String btype = blk.optString("type", "");
+                        if ("text".equals(btype)) {
+                            if (textBuf.length() > 0) textBuf.append("\n");
+                            textBuf.append(blk.optString("text", ""));
+                        } else if ("tool_use".equals(btype)) {
+                            JSONObject tc = new JSONObject();
+                            tc.put("id", blk.optString("id", "toolu_" + i + "_" + j));
+                            tc.put("type", "function");
+                            JSONObject fn = new JSONObject();
+                            fn.put("name", blk.optString("name", ""));
+                            Object inp = blk.opt("input");
+                            fn.put("arguments", inp != null ? inp.toString() : "{}");
+                            tc.put("function", fn);
+                            toolCalls.put(tc);
+                        } else if ("tool_result".equals(btype)) {
+                            JSONObject tm = new JSONObject();
+                            tm.put("role", "tool");
+                            tm.put("tool_call_id", blk.optString("tool_use_id", ""));
+                            tm.put("content", extractAnthropicText(blk.opt("content")));
+                            toolResults.add(tm);
+                        }
+                    }
+
+                    if (textBuf.length() > 0 || toolCalls.length() > 0) {
+                        JSONObject om = new JSONObject();
+                        om.put("role", role);
+                        om.put("content", textBuf.length() > 0 ? textBuf.toString() : JSONObject.NULL);
+                        if (toolCalls.length() > 0) om.put("tool_calls", toolCalls);
+                        outMsgs.put(om);
+                    }
+                    for (JSONObject tr : toolResults) {
+                        outMsgs.put(tr);
+                    }
+                } else {
+                    JSONObject om = new JSONObject();
+                    om.put("role", role);
+                    om.put("content", extractAnthropicText(contentObj));
+                    outMsgs.put(om);
+                }
             }
         }
         oai.put("messages", outMsgs);
+
+        JSONArray inTools = anth.optJSONArray("tools");
+        if (inTools != null && inTools.length() > 0) {
+            JSONArray outTools = new JSONArray();
+            for (int i = 0; i < inTools.length(); i++) {
+                JSONObject tl = inTools.optJSONObject(i);
+                if (tl == null) continue;
+                String name = tl.optString("name", "");
+                if (name.isEmpty()) continue;
+                JSONObject fn = new JSONObject();
+                fn.put("name", name);
+                if (tl.has("description")) fn.put("description", tl.optString("description", ""));
+                if (tl.has("input_schema")) fn.put("parameters", tl.opt("input_schema"));
+                else if (tl.has("parameters")) fn.put("parameters", tl.opt("parameters"));
+                JSONObject wrapped = new JSONObject();
+                wrapped.put("type", "function");
+                wrapped.put("function", fn);
+                outTools.put(wrapped);
+            }
+            if (outTools.length() > 0) oai.put("tools", outTools);
+        }
+
+        JSONObject tcObj = anth.optJSONObject("tool_choice");
+        if (tcObj != null) {
+            String tct = tcObj.optString("type", "");
+            if ("auto".equals(tct)) oai.put("tool_choice", "auto");
+            else if ("any".equals(tct)) oai.put("tool_choice", "required");
+            else if ("none".equals(tct)) oai.put("tool_choice", "none");
+            else if ("tool".equals(tct) && tcObj.has("name")) {
+                oai.put("tool_choice", new JSONObject()
+                        .put("type", "function")
+                        .put("function", new JSONObject().put("name", tcObj.optString("name"))));
+            }
+        }
         return oai;
     }
 
     private String extractAnthropicText(Object content) {
-        if (content == null) return "";
+        if (content == null || content == JSONObject.NULL) return "";
         if (content instanceof String) return (String) content;
         if (content instanceof JSONArray) {
             JSONArray arr = (JSONArray) content;
             StringBuilder sb = new StringBuilder();
             for (int i = 0; i < arr.length(); i++) {
-                JSONObject blk = arr.optJSONObject(i);
-                if (blk != null && "text".equals(blk.optString("type"))) {
+                Object el = arr.opt(i);
+                if (el instanceof String) {
                     if (sb.length() > 0) sb.append("\n");
-                    sb.append(blk.optString("text", ""));
+                    sb.append((String) el);
+                } else if (el instanceof JSONObject) {
+                    JSONObject blk = (JSONObject) el;
+                    if ("text".equals(blk.optString("type")) || blk.has("text")) {
+                        if (sb.length() > 0) sb.append("\n");
+                        sb.append(blk.optString("text", ""));
+                    }
                 }
             }
             return sb.toString();
@@ -360,13 +447,47 @@ public class ModelRouter {
         JSONObject oai = new JSONObject(oaiBody);
         String text = "";
         String stopReason = "end_turn";
+        JSONArray content = new JSONArray();
+        boolean hasTools = false;
+
         JSONArray choices = oai.optJSONArray("choices");
         if (choices != null && choices.length() > 0) {
             JSONObject ch = choices.getJSONObject(0);
             JSONObject msg = ch.optJSONObject("message");
-            if (msg != null) text = msg.optString("content", "");
+            if (msg != null) {
+                text = msg.isNull("content") ? "" : msg.optString("content", "");
+                JSONArray tcs = msg.optJSONArray("tool_calls");
+                if (!text.isEmpty() || tcs == null || tcs.length() == 0) {
+                    JSONObject blk = new JSONObject();
+                    blk.put("type", "text");
+                    blk.put("text", text);
+                    content.put(blk);
+                }
+                if (tcs != null && tcs.length() > 0) {
+                    hasTools = true;
+                    for (int i = 0; i < tcs.length(); i++) {
+                        JSONObject tc = tcs.optJSONObject(i);
+                        if (tc == null) continue;
+                        JSONObject fn = tc.optJSONObject("function");
+                        String argsStr = fn != null ? fn.optString("arguments", "{}") : "{}";
+                        JSONObject parsedInput;
+                        try {
+                            parsedInput = new JSONObject(argsStr);
+                        } catch (Exception e) {
+                            parsedInput = new JSONObject();
+                        }
+                        JSONObject tu = new JSONObject();
+                        tu.put("type", "tool_use");
+                        tu.put("id", tc.optString("id", "toolu_" + System.currentTimeMillis() + "_" + i));
+                        tu.put("name", fn != null ? fn.optString("name", "") : "");
+                        tu.put("input", parsedInput);
+                        content.put(tu);
+                    }
+                }
+            }
             String fr = ch.optString("finish_reason", "stop");
-            if ("length".equals(fr)) stopReason = "max_tokens";
+            if (hasTools || "tool_calls".equals(fr)) stopReason = "tool_use";
+            else if ("length".equals(fr)) stopReason = "max_tokens";
         }
         JSONObject usage = oai.optJSONObject("usage");
         int inTok = usage != null ? usage.optInt("prompt_tokens", 0) : 0;
@@ -377,11 +498,6 @@ public class ModelRouter {
         anth.put("type", "message");
         anth.put("role", "assistant");
         anth.put("model", resolvedModel != null ? resolvedModel : oai.optString("model", "auto"));
-        JSONArray content = new JSONArray();
-        JSONObject blk = new JSONObject();
-        blk.put("type", "text");
-        blk.put("text", text);
-        content.put(blk);
         anth.put("content", content);
         anth.put("stop_reason", stopReason);
         anth.put("stop_sequence", JSONObject.NULL);
@@ -399,65 +515,152 @@ public class ModelRouter {
             List<Candidate> candidates = selectCandidates(reqModel);
             if (candidates.isEmpty()) return false;
 
-            int maxTries = Math.min(5, candidates.size());
-            for (int i = 0; i < maxTries; i++) {
+            int maxTries = 8;
+            int tries = 0;
+            java.util.Set<String> failedProviders = new java.util.HashSet<>();
+            for (int i = 0; i < candidates.size() && tries < maxTries; i++) {
                 Candidate c = candidates.get(i);
-                long t0 = System.currentTimeMillis();
-                try {
-                    JSONObject payload = new JSONObject(oaiReq.toString());
-                    payload.put("model", c.model.modelId);
-                    payload.put("stream", true);
+                if (failedProviders.contains(c.provider.id)) continue;
 
-                    HttpURLConnection conn = openUpstream(c.provider, "/chat/completions");
-                    try (OutputStream os = conn.getOutputStream()) {
-                        os.write(payload.toString().getBytes(StandardCharsets.UTF_8));
-                    }
-                    int code = conn.getResponseCode();
-                    if (code >= 200 && code < 300) {
-                        writeSseHeaders(clientOut, c.model.fullId());
-                        String msgId = "msg_" + System.currentTimeMillis();
-                        sendAnthropicEvent(clientOut, "message_start",
-                                "{\"type\":\"message_start\",\"message\":{\"id\":\"" + msgId + "\",\"type\":\"message\",\"role\":\"assistant\",\"model\":" + JSONObject.quote(c.model.fullId()) + ",\"content\":[],\"stop_reason\":null,\"usage\":{\"input_tokens\":0,\"output_tokens\":0}}}");
-                        sendAnthropicEvent(clientOut, "content_block_start",
-                                "{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}");
+                java.util.Set<String> triedKeys = new java.util.HashSet<>();
+                int keyBudget = Math.max(1, store.getApiKeys(c.provider.id).size());
+                int lastCode = 0;
+                for (int kAttempt = 0; kAttempt < keyBudget && tries < maxTries; kAttempt++) {
+                    String apiKey = store.pickNextKey(c.provider.id, triedKeys);
+                    if (apiKey == null) break;
+                    if (!apiKey.isEmpty()) triedKeys.add(apiKey);
+                    tries++;
+                    long t0 = System.currentTimeMillis();
+                    try {
+                        JSONObject payload = new JSONObject(oaiReq.toString());
+                        payload.put("model", c.model.modelId);
+                        payload.put("stream", true);
 
-                        BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
-                        String line;
-                        while ((line = br.readLine()) != null) {
-                            if (!line.startsWith("data:")) continue;
-                            String d = line.substring(5).trim();
-                            if (d.isEmpty() || "[DONE]".equals(d)) break;
-                            try {
-                                JSONObject chunk = new JSONObject(d);
-                                JSONArray chs = chunk.optJSONArray("choices");
-                                if (chs != null && chs.length() > 0) {
+                        HttpURLConnection conn = openUpstream(c.provider, "/chat/completions", apiKey);
+                        try (OutputStream os = conn.getOutputStream()) {
+                            os.write(payload.toString().getBytes(StandardCharsets.UTF_8));
+                        }
+                        int code = conn.getResponseCode();
+                        lastCode = code;
+                        if (code >= 200 && code < 300) {
+                            writeSseHeaders(clientOut, c.model.fullId());
+                            String msgId = "msg_" + System.currentTimeMillis();
+                            sendAnthropicEvent(clientOut, "message_start",
+                                    "{\"type\":\"message_start\",\"message\":{\"id\":\"" + msgId + "\",\"type\":\"message\",\"role\":\"assistant\",\"model\":" + JSONObject.quote(c.model.fullId()) + ",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":0,\"output_tokens\":0}}}");
+
+                            int nextBlockIdx = 0;
+                            boolean textOpen = false;
+                            int textBlockIdx = -1;
+                            java.util.Map<Integer, Integer> tcBlockIdx = new java.util.LinkedHashMap<>();
+
+                            BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
+                            String line;
+                            while ((line = br.readLine()) != null) {
+                                if (!line.startsWith("data:")) continue;
+                                String d = line.substring(5).trim();
+                                if (d.isEmpty() || "[DONE]".equals(d)) break;
+                                try {
+                                    JSONObject chunk = new JSONObject(d);
+                                    JSONArray chs = chunk.optJSONArray("choices");
+                                    if (chs == null || chs.length() == 0) continue;
                                     JSONObject delta = chs.getJSONObject(0).optJSONObject("delta");
-                                    if (delta != null && delta.has("content") && !delta.isNull("content")) {
+                                    if (delta == null) continue;
+
+                                    if (delta.has("content") && !delta.isNull("content")) {
                                         String txt = delta.optString("content", "");
                                         if (!txt.isEmpty()) {
+                                            if (!textOpen) {
+                                                textOpen = true;
+                                                textBlockIdx = nextBlockIdx++;
+                                                sendAnthropicEvent(clientOut, "content_block_start",
+                                                        "{\"type\":\"content_block_start\",\"index\":" + textBlockIdx + ",\"content_block\":{\"type\":\"text\",\"text\":\"\"}}");
+                                            }
                                             sendAnthropicEvent(clientOut, "content_block_delta",
-                                                    "{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":" + JSONObject.quote(txt) + "}}");
+                                                    "{\"type\":\"content_block_delta\",\"index\":" + textBlockIdx + ",\"delta\":{\"type\":\"text_delta\",\"text\":" + JSONObject.quote(txt) + "}}");
                                         }
                                     }
-                                }
-                            } catch (Exception ignored) {}
-                        }
-                        br.close();
-                        sendAnthropicEvent(clientOut, "content_block_stop", "{\"type\":\"content_block_stop\",\"index\":0}");
-                        sendAnthropicEvent(clientOut, "message_delta", "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":0}}");
-                        sendAnthropicEvent(clientOut, "message_stop", "{\"type\":\"message_stop\"}");
 
-                        long dt = System.currentTimeMillis() - t0;
-                        store.recordSuccess(c.model.fullId(), dt);
-                        store.addLog("/v1/messages", reqModel, c.model.fullId(), 200, dt, "");
-                        return true;
-                    } else {
-                        InputStream es = conn.getErrorStream();
-                        String errBody = es != null ? RouterStore.readStream(es) : "";
-                        store.recordFailure(c.model.fullId(), code, "HTTP " + code + ": " + truncate(errBody, 140));
+                                    JSONArray tcs = delta.optJSONArray("tool_calls");
+                                    if (tcs != null) {
+                                        if (textOpen) {
+                                            sendAnthropicEvent(clientOut, "content_block_stop",
+                                                    "{\"type\":\"content_block_stop\",\"index\":" + textBlockIdx + "}");
+                                            textOpen = false;
+                                        }
+                                        for (int ti = 0; ti < tcs.length(); ti++) {
+                                            JSONObject tc = tcs.optJSONObject(ti);
+                                            if (tc == null) continue;
+                                            int idx = tc.optInt("index", ti);
+                                            JSONObject fn = tc.optJSONObject("function");
+                                            if (!tcBlockIdx.containsKey(idx)) {
+                                                int bIdx = nextBlockIdx++;
+                                                tcBlockIdx.put(idx, bIdx);
+                                                String tuId = tc.optString("id", "toolu_" + System.currentTimeMillis() + "_" + idx);
+                                                String tuName = fn != null ? fn.optString("name", "") : "";
+                                                JSONObject startEvt = new JSONObject()
+                                                        .put("type", "content_block_start")
+                                                        .put("index", bIdx)
+                                                        .put("content_block", new JSONObject()
+                                                                .put("type", "tool_use")
+                                                                .put("id", tuId)
+                                                                .put("name", tuName)
+                                                                .put("input", new JSONObject()));
+                                                sendAnthropicEvent(clientOut, "content_block_start", startEvt.toString());
+                                            }
+                                            if (fn != null && fn.has("arguments") && !fn.isNull("arguments")) {
+                                                String partial = fn.optString("arguments", "");
+                                                if (!partial.isEmpty()) {
+                                                    JSONObject deltaEvt = new JSONObject()
+                                                            .put("type", "content_block_delta")
+                                                            .put("index", tcBlockIdx.get(idx))
+                                                            .put("delta", new JSONObject()
+                                                                    .put("type", "input_json_delta")
+                                                                    .put("partial_json", partial));
+                                                    sendAnthropicEvent(clientOut, "content_block_delta", deltaEvt.toString());
+                                                }
+                                            }
+                                        }
+                                    }
+                                } catch (Exception ignored) {}
+                            }
+                            br.close();
+
+                            if (textOpen) {
+                                sendAnthropicEvent(clientOut, "content_block_stop",
+                                        "{\"type\":\"content_block_stop\",\"index\":" + textBlockIdx + "}");
+                            }
+                            for (Integer bIdx : tcBlockIdx.values()) {
+                                sendAnthropicEvent(clientOut, "content_block_stop",
+                                        "{\"type\":\"content_block_stop\",\"index\":" + bIdx + "}");
+                            }
+                            String stopReason = tcBlockIdx.isEmpty() ? "end_turn" : "tool_use";
+                            sendAnthropicEvent(clientOut, "message_delta",
+                                    "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"" + stopReason + "\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":0}}");
+                            sendAnthropicEvent(clientOut, "message_stop", "{\"type\":\"message_stop\"}");
+
+                            long dt = System.currentTimeMillis() - t0;
+                            store.recordKeySuccess(c.provider.id, apiKey);
+                            store.recordSuccess(c.model.fullId(), dt);
+                            store.addLog("/v1/messages", reqModel, c.model.fullId(), 200, dt, "");
+                            return true;
+                        } else {
+                            InputStream es = conn.getErrorStream();
+                            String errBody = es != null ? RouterStore.readStream(es) : "";
+                            store.recordKeyFailure(c.provider.id, apiKey, code);
+                            if (code == 429 || code == 401 || code == 403) continue;
+                            store.recordFailure(c.model.fullId(), code, "HTTP " + code + ": " + truncate(errBody, 140));
+                            if (code >= 500) failedProviders.add(c.provider.id);
+                            break;
+                        }
+                    } catch (Exception e) {
+                        store.recordFailure(c.model.fullId(), 0, e.getMessage());
+                        failedProviders.add(c.provider.id);
+                        break;
                     }
-                } catch (Exception e) {
-                    store.recordFailure(c.model.fullId(), 0, e.getMessage());
+                }
+                if (!failedProviders.contains(c.provider.id) && (lastCode == 429 || lastCode == 401 || lastCode == 403)) {
+                    store.recordFailure(c.model.fullId(), lastCode, "HTTP " + lastCode);
+                    failedProviders.add(c.provider.id);
                 }
             }
         } catch (Exception ignored) {}
