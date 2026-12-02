@@ -35,7 +35,7 @@ Requires Android Build Tools (`aapt2`, `d8`, `zipalign`, `apksigner`), JDK 11+, 
 ANDROID_JAR=/path/to/android.jar ./build.sh
 ```
 
-The signed APK is output to `build/FreeLLM-LAN-1.0.0-signed.apk`.
+The signed APK is output to `build/FreeLLM-LAN-<versionName>-signed.apk` (read from `AndroidManifest.xml`).
 
 ## License
 

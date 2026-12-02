@@ -54,7 +54,9 @@ if [ ! -f "$KEYSTORE" ]; then
     -dname "CN=FreeLLM LAN, OU=Local, O=FreeLLM LAN, L=Local, ST=Local, C=PL"
 fi
 
-OUT_APK="$BUILD/FreeLLM-LAN-1.0.0-signed.apk"
+VERSION_NAME=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' "$APP_DIR/AndroidManifest.xml" | head -n 1)
+VERSION_NAME="${VERSION_NAME:-1.0.0}"
+OUT_APK="$BUILD/FreeLLM-LAN-${VERSION_NAME}-signed.apk"
 apksigner sign \
   --ks "$KEYSTORE" \
   --ks-pass "pass:$KS_PASS" \
