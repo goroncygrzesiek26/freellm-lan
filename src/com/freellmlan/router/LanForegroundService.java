@@ -39,7 +39,9 @@ public class LanForegroundService extends Service {
             if (level >= 0 && scale > 0) {
                 int pct = (level * 100) / scale;
                 if (pct <= 10 && !charging) {
-                    store.setLastServerError("Zatrzymano przez Battery Guard (" + pct + "% baterii)");
+                    store.setLastServerError(isPolish()
+                            ? ("Zatrzymano przez Battery Guard (" + pct + "% baterii)")
+                            : ("Stopped by Battery Guard (" + pct + "% battery)"));
                     stopSelf();
                 }
             }
@@ -64,7 +66,9 @@ public class LanForegroundService extends Service {
         }
 
         if (store.isBatteryGuard() && store.getBatteryPercent() >= 0 && store.getBatteryPercent() <= 10 && !store.isCharging()) {
-            store.setLastServerError("Bateria <= 10% (podłącz ładowarkę lub wyłącz Battery Guard)");
+            store.setLastServerError(isPolish()
+                    ? "Bateria <= 10% (podłącz ładowarkę lub wyłącz Battery Guard)"
+                    : "Battery <= 10% (plug in charger or disable Battery Guard)");
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -133,11 +137,21 @@ public class LanForegroundService extends Service {
         } catch (Exception ignored) {}
     }
 
+    private static boolean isPolish() {
+        String lang = java.util.Locale.getDefault().getLanguage();
+        return lang != null && lang.toLowerCase().startsWith("pl");
+    }
+
     private void createChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
+            boolean pl = isPolish();
             NotificationChannel ch = new NotificationChannel(
-                    CHANNEL_ID, "Serwer FreeLLM LAN", NotificationManager.IMPORTANCE_LOW);
-            ch.setDescription("Utrzymuje lokalny serwer OpenAI/Anthropic aktywny w tle");
+                    CHANNEL_ID,
+                    pl ? "Serwer FreeLLM LAN" : "FreeLLM LAN Server",
+                    NotificationManager.IMPORTANCE_LOW);
+            ch.setDescription(pl
+                    ? "Utrzymuje lokalny serwer OpenAI/Anthropic aktywny w tle"
+                    : "Keeps the local OpenAI/Anthropic LAN server running in the background");
             NotificationManager nm = getSystemService(NotificationManager.class);
             if (nm != null) nm.createNotificationChannel(ch);
         }
@@ -151,6 +165,7 @@ public class LanForegroundService extends Service {
     }
 
     private Notification buildNotification() {
+        boolean pl = isPolish();
         Intent openIntent = new Intent(this, MainActivity.class);
         PendingIntent openPi = PendingIntent.getActivity(this, 0, openIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
@@ -162,16 +177,16 @@ public class LanForegroundService extends Service {
 
         String url = "http://" + RouterStore.getLanIpAddress() + ":" + store.getPort() + "/v1";
         int reqs = store.getTotalRequests();
-        String text = url + " · " + reqs + " zap.";
+        String text = url + " · " + reqs + (pl ? " zap." : " req");
 
         Notification.Builder b = new Notification.Builder(this, CHANNEL_ID)
-                .setContentTitle("FreeLLM LAN działa")
+                .setContentTitle(pl ? "FreeLLM LAN działa" : "FreeLLM LAN running")
                 .setContentText(text)
                 .setSmallIcon(android.R.drawable.stat_sys_upload_done)
                 .setOngoing(true)
                 .setContentIntent(openPi)
                 .addAction(new Notification.Action.Builder(
-                        android.R.drawable.ic_media_pause, "Zatrzymaj", stopPi).build());
+                        android.R.drawable.ic_media_pause, pl ? "Zatrzymaj" : "Stop", stopPi).build());
         return b.build();
     }
 }

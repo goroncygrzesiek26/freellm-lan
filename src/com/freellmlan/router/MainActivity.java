@@ -228,7 +228,8 @@ public class MainActivity extends Activity {
                 ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
                 if (cm != null) {
                     cm.setPrimaryClip(ClipData.newPlainText("FreeLLM LAN", text));
-                    Toast.makeText(MainActivity.this, "Skopiowano!", Toast.LENGTH_SHORT).show();
+                    boolean pl = java.util.Locale.getDefault().getLanguage().toLowerCase().startsWith("pl");
+                    Toast.makeText(MainActivity.this, pl ? "Skopiowano!" : "Copied!", Toast.LENGTH_SHORT).show();
                 }
             });
         }

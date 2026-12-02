@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pl">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
@@ -13,11 +13,14 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:14px;line-height:1.45;padding-bottom:76px}
 .wrap{max-width:780px;margin:0 auto;padding:14px}
-.top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
-.brand{display:flex;align-items:center;gap:10px}
-.logo{width:34px;height:34px;border-radius:10px;background:var(--accent-dim);border:1px solid rgba(16,185,129,.4);display:grid;place-items:center;color:var(--accent);font-weight:800;font-size:16px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+.top-right{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}
+.logo{width:34px;height:34px;border-radius:10px;background:var(--accent-dim);border:1px solid rgba(16,185,129,.4);display:grid;place-items:center;color:var(--accent);font-weight:800;font-size:16px;flex-shrink:0}
 .brand h1{margin:0;font-size:17px;font-weight:800;letter-spacing:-.01em}
 .brand small{color:var(--muted);font-size:11px;display:block}
+.lang-btn{padding:5px 9px;border-radius:999px;font-size:11px;font-weight:800;border:1px solid var(--line);background:var(--card);color:var(--muted);cursor:pointer;letter-spacing:.03em}
+.lang-btn:active{opacity:.75}
 .pill{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;font-size:12px;font-weight:700;border:1px solid var(--line);background:var(--card)}
 .pill.on{color:var(--accent);background:var(--accent-dim);border-color:rgba(16,185,129,.35)}
 .pill.off{color:var(--muted)}
@@ -72,10 +75,13 @@ pre{margin:6px 0 0;background:#090b0e;border:1px solid var(--line);border-radius
       <div class="logo">FL</div>
       <div>
         <h1>FreeLLM LAN</h1>
-        <small id="catVer">Katalog MIT · ładowanie…</small>
+        <small id="catVer">MIT Catalog · loading…</small>
       </div>
     </div>
-    <div id="statusPill" class="pill off"><span class="dot"></span><span id="statusTxt">Zatrzymany</span></div>
+    <div class="top-right">
+      <button id="langBtn" class="lang-btn" onclick="toggleLang()" title="Switch language">EN</button>
+      <div id="statusPill" class="pill off"><span class="dot"></span><span id="statusTxt">Stopped</span></div>
+    </div>
   </div>
 
   <div id="errBox" class="errbox" style="display:none"></div>
@@ -83,76 +89,76 @@ pre{margin:6px 0 0;background:#090b0e;border:1px solid var(--line);border-radius
   <!-- HERO CONTROL -->
   <div class="card">
     <div class="row" style="margin-bottom:10px">
-      <button id="toggleBtn" class="btn btn-primary btn-full" onclick="toggleServer()">▶ Uruchom serwer LAN</button>
+      <button id="toggleBtn" class="btn btn-primary btn-full" onclick="toggleServer()">▶ Start LAN server</button>
     </div>
     <div class="row" style="margin-bottom:6px">
       <div class="mono" id="baseUrl">http://...</div>
-      <button class="btn btn-sm" onclick="copyVal(state.baseUrl)">Kopiuj</button>
+      <button class="btn btn-sm" data-i18n="copy" onclick="copyVal(state.baseUrl)">Copy</button>
     </div>
     <div class="row">
       <div class="mono" id="uniKey">fla_lan_...</div>
-      <button class="btn btn-sm" onclick="copyVal(state.unifiedKey)">Kopiuj</button>
-      <button class="btn btn-sm" onclick="regenKey()" title="Nowy klucz">↻</button>
+      <button class="btn btn-sm" data-i18n="copy" onclick="copyVal(state.unifiedKey)">Copy</button>
+      <button id="regenBtn" class="btn btn-sm" onclick="regenKey()" title="New key">↻</button>
     </div>
     <div class="stats">
-      <div class="stat"><b id="stReady">0 / 0</b><span>Gotowe modele</span></div>
-      <div class="stat"><b id="stReqs">0</b><span>Zapytania</span></div>
-      <div class="stat"><b id="stBat">--%</b><span>Bateria</span></div>
+      <div class="stat"><b id="stReady">0 / 0</b><span data-i18n="statReady">Ready models</span></div>
+      <div class="stat"><b id="stReqs">0</b><span data-i18n="statReqs">Requests</span></div>
+      <div class="stat"><b id="stBat">--%</b><span data-i18n="statBat">Battery</span></div>
     </div>
   </div>
 
   <!-- PANE 1: SERVER & TEST -->
   <div id="pane-server" class="pane active">
     <div class="card">
-      <h3>Profil routingu ("model": "auto")</h3>
+      <h3 data-i18n="routingTitle">Routing profile ("model": "auto")</h3>
       <div class="seg" style="margin-bottom:10px">
-        <button id="mode-smart" onclick="setMode('smart')">Najmądrzejszy</button>
-        <button id="mode-fast" onclick="setMode('fast')">Najszybszy</button>
-        <button id="mode-reliable" onclick="setMode('reliable')">Niezawodność</button>
+        <button id="mode-smart" data-i18n="modeSmart" onclick="setMode('smart')">Smartest</button>
+        <button id="mode-fast" data-i18n="modeFast" onclick="setMode('fast')">Fastest</button>
+        <button id="mode-reliable" data-i18n="modeReliable" onclick="setMode('reliable')">Reliable</button>
       </div>
       <div class="row" style="margin-bottom:8px">
         <div style="flex:1">
-          <div style="font-size:11px;color:var(--muted);margin-bottom:4px">Przypięty model (domyślnie auto)</div>
+          <div style="font-size:11px;color:var(--muted);margin-bottom:4px" data-i18n="pinnedLabel">Pinned model (default: auto)</div>
           <input id="pinnedInput" value="auto" onchange="saveSettings({pinnedModel:this.value})">
         </div>
         <div style="width:92px">
-          <div style="font-size:11px;color:var(--muted);margin-bottom:4px">Port LAN</div>
+          <div style="font-size:11px;color:var(--muted);margin-bottom:4px" data-i18n="portLabel">LAN Port</div>
           <input id="portInput" type="number" value="8787" onchange="saveSettings({port:parseInt(this.value,10)||8787})">
         </div>
       </div>
       <div class="toggle">
-        <div><b>Autoryzacja Bearer / X-API-Key</b><div class="item-sub">Wymagaj klucza LAN na /v1/*</div></div>
+        <div><b data-i18n="authTitle">Bearer / X-API-Key Auth</b><div class="item-sub" data-i18n="authSub">Require LAN key on /v1/*</div></div>
         <input id="chkAuth" type="checkbox" onchange="saveSettings({requireAuth:this.checked})">
       </div>
       <div class="toggle">
-        <div><b>Battery Guard (≤10%)</b><div class="item-sub">Zatrzymaj serwer przy niskiej baterii</div></div>
+        <div><b data-i18n="batTitle">Battery Guard (≤10%)</b><div class="item-sub" data-i18n="batSub">Stop server on low battery</div></div>
         <input id="chkBat" type="checkbox" onchange="saveSettings({batteryGuard:this.checked})">
       </div>
       <div class="toggle" id="keepScreenRow">
-        <div><b>Nie wygaszaj ekranu</b><div class="item-sub">Utrzymuj aktywny ekran w aplikacji</div></div>
+        <div><b data-i18n="screenTitle">Keep screen on</b><div class="item-sub" data-i18n="screenSub">Prevent screen sleep while app is open</div></div>
         <input id="chkScreen" type="checkbox" onchange="setKeepScreen(this.checked)">
       </div>
       <div class="row-wrap" style="margin-top:10px">
-        <button class="btn btn-sm" onclick="syncCatalog()">↻ Synchronizuj katalog (api.freellmapi.co)</button>
+        <button class="btn btn-sm" data-i18n="syncBtn" onclick="syncCatalog()">↻ Sync catalog (api.freellmapi.co)</button>
       </div>
     </div>
 
     <div class="card">
-      <h3>Szybki test routera</h3>
+      <h3 data-i18n="quickTestTitle">Quick router test</h3>
       <div class="row" style="margin-bottom:8px">
-        <input id="testPrompt" value="Napisz jednym krótkim zdaniem, jakim modelem jesteś." placeholder="Wpisz prompt testowy…">
-        <button class="btn btn-primary btn-sm" id="testRunBtn" onclick="runChatTest()">Wyślij</button>
+        <input id="testPrompt" data-i18n-ph="testPromptPh" placeholder="Enter test prompt…">
+        <button class="btn btn-primary btn-sm" id="testRunBtn" data-i18n="sendBtn" onclick="runChatTest()">Send</button>
       </div>
       <pre id="testOut" style="display:none"></pre>
     </div>
 
     <div class="card">
-      <h3>Przykłady użycia (OpenAI + Anthropic)</h3>
+      <h3 data-i18n="examplesTitle">Usage examples (OpenAI + Anthropic)</h3>
       <div class="row-wrap" style="margin-bottom:6px">
         <button class="btn btn-sm" onclick="showSnip('curl')">curl</button>
         <button class="btn btn-sm" onclick="showSnip('openai')">Python OpenAI</button>
         <button class="btn btn-sm" onclick="showSnip('anthropic')">Python Anthropic</button>
-        <button class="btn btn-sm" onclick="copyVal(document.getElementById('snipPre').textContent)">Kopiuj</button>
+        <button class="btn btn-sm" data-i18n="copy" onclick="copyVal(document.getElementById('snipPre').textContent)">Copy</button>
       </div>
       <pre id="snipPre"></pre>
     </div>
@@ -161,21 +167,21 @@ pre{margin:6px 0 0;background:#090b0e;border:1px solid var(--line);border-radius
   <!-- PANE 2: KEYS -->
   <div id="pane-keys" class="pane">
     <div class="card">
-      <h3>Klucze providerów (BYOK + bezkluczowe)</h3>
+      <h3 data-i18n="keysTitle">Provider keys (BYOK + keyless)</h3>
       <div class="row" style="margin-bottom:10px">
-        <input id="provSearch" placeholder="Szukaj providera (np. groq, google, nvidia, openrouter)…" oninput="renderProviders()">
+        <input id="provSearch" data-i18n-ph="provSearchPh" placeholder="Search provider (e.g. groq, google, nvidia, openrouter)…" oninput="renderProviders()">
       </div>
       <div id="provList"></div>
     </div>
 
     <div class="card">
-      <h3>Dodaj własny endpoint OpenAI-compatible (np. Ollama)</h3>
+      <h3 data-i18n="customTitle">Add custom OpenAI-compatible endpoint (e.g. Ollama)</h3>
       <div style="display:grid;gap:8px">
-        <input id="cpName" placeholder="Nazwa (np. Moja Ollama)">
-        <input id="cpUrl" placeholder="Base URL (np. http://192.168.1.20:11434/v1)">
-        <input id="cpKey" placeholder="API Key (opcjonalnie)">
-        <input id="cpModel" placeholder="Domyślny model (np. llama3.2)">
-        <button class="btn btn-primary btn-sm" onclick="addCustomProv()">+ Dodaj endpoint</button>
+        <input id="cpName" data-i18n-ph="cpNamePh" placeholder="Name (e.g. My Ollama)">
+        <input id="cpUrl" data-i18n-ph="cpUrlPh" placeholder="Base URL (e.g. http://192.168.1.20:11434/v1)">
+        <input id="cpKey" data-i18n-ph="cpKeyPh" placeholder="API Key (optional)">
+        <input id="cpModel" data-i18n-ph="cpModelPh" placeholder="Default model (e.g. llama3.2)">
+        <button class="btn btn-primary btn-sm" data-i18n="addEndpointBtn" onclick="addCustomProv()">+ Add endpoint</button>
       </div>
     </div>
   </div>
@@ -183,10 +189,10 @@ pre{margin:6px 0 0;background:#090b0e;border:1px solid var(--line);border-radius
   <!-- PANE 3: MODELS -->
   <div id="pane-models" class="pane">
     <div class="card">
-      <h3>Katalog modeli</h3>
+      <h3 data-i18n="modelsTitle">Model catalog</h3>
       <div class="row" style="margin-bottom:8px">
-        <input id="modSearch" placeholder="Szukaj modelu lub providera…" oninput="renderModels()">
-        <button id="modFilterBtn" class="btn btn-sm" onclick="toggleModelFilter()">Gotowe</button>
+        <input id="modSearch" data-i18n-ph="modSearchPh" placeholder="Search model or provider…" oninput="renderModels()">
+        <button id="modFilterBtn" class="btn btn-sm" onclick="toggleModelFilter()">Ready</button>
       </div>
       <div id="modList"></div>
     </div>
@@ -196,8 +202,8 @@ pre{margin:6px 0 0;background:#090b0e;border:1px solid var(--line);border-radius
   <div id="pane-logs" class="pane">
     <div class="card">
       <div class="row" style="margin-bottom:8px">
-        <h3 style="margin:0">Ostatnie zapytania (live)</h3>
-        <button class="btn btn-sm" onclick="refreshState()">↻ Odśwież</button>
+        <h3 style="margin:0" data-i18n="logsTitle">Recent requests (live)</h3>
+        <button class="btn btn-sm" data-i18n="refreshBtn" onclick="refreshState()">↻ Refresh</button>
       </div>
       <div id="logList"></div>
     </div>
@@ -205,13 +211,217 @@ pre{margin:6px 0 0;background:#090b0e;border:1px solid var(--line);border-radius
 </div>
 
 <div class="tabs">
-  <button class="tab active" data-t="server" onclick="openTab('server')"><span class="ico">⚡</span>Serwer</button>
-  <button class="tab" data-t="keys" onclick="openTab('keys')"><span class="ico">🔑</span>Klucze</button>
-  <button class="tab" data-t="models" onclick="openTab('models')"><span class="ico">🧠</span>Modele</button>
-  <button class="tab" data-t="logs" onclick="openTab('logs')"><span class="ico">📜</span>Logi</button>
+  <button class="tab active" data-t="server" onclick="openTab('server')"><span class="ico">⚡</span><span data-i18n="tabServer">Server</span></button>
+  <button class="tab" data-t="keys" onclick="openTab('keys')"><span class="ico">🔑</span><span data-i18n="tabKeys">Keys</span></button>
+  <button class="tab" data-t="models" onclick="openTab('models')"><span class="ico">🧠</span><span data-i18n="tabModels">Models</span></button>
+  <button class="tab" data-t="logs" onclick="openTab('logs')"><span class="ico">📜</span><span data-i18n="tabLogs">Logs</span></button>
 </div>
 
 <script>
+const I18N = {
+  pl: {
+    catPrefix: 'Katalog v',
+    running: 'Działa',
+    stopped: 'Zatrzymany',
+    startBtn: '▶ Uruchom serwer LAN',
+    stopBtn: '■ Zatrzymaj serwer LAN',
+    copy: 'Kopiuj',
+    regenTitle: 'Nowy klucz',
+    statReady: 'Gotowe modele',
+    statReqs: 'Zapytania',
+    statBat: 'Bateria',
+    routingTitle: 'Profil routingu ("model": "auto")',
+    modeSmart: 'Najmądrzejszy',
+    modeFast: 'Najszybszy',
+    modeReliable: 'Niezawodność',
+    pinnedLabel: 'Przypięty model (domyślnie auto)',
+    portLabel: 'Port LAN',
+    authTitle: 'Autoryzacja Bearer / X-API-Key',
+    authSub: 'Wymagaj klucza LAN na /v1/*',
+    batTitle: 'Battery Guard (≤10%)',
+    batSub: 'Zatrzymaj serwer przy niskiej baterii',
+    screenTitle: 'Nie wygaszaj ekranu',
+    screenSub: 'Utrzymuj aktywny ekran w aplikacji',
+    syncBtn: '↻ Synchronizuj katalog (api.freellmapi.co)',
+    quickTestTitle: 'Szybki test routera',
+    testPromptDefault: 'Napisz jednym krótkim zdaniem, jakim modelem jesteś.',
+    testPromptPh: 'Wpisz prompt testowy…',
+    sendBtn: 'Wyślij',
+    examplesTitle: 'Przykłady użycia (OpenAI + Anthropic)',
+    snipHello: 'Cześć!',
+    keysTitle: 'Klucze providerów (BYOK + bezkluczowe)',
+    provSearchPh: 'Szukaj providera (np. groq, google, nvidia, openrouter)…',
+    customTitle: 'Dodaj własny endpoint OpenAI-compatible (np. Ollama)',
+    cpNamePh: 'Nazwa (np. Moja Ollama)',
+    cpUrlPh: 'Base URL (np. http://192.168.1.20:11434/v1)',
+    cpKeyPh: 'API Key (opcjonalnie)',
+    cpModelPh: 'Domyślny model (np. llama3.2)',
+    addEndpointBtn: '+ Dodaj endpoint',
+    modelsTitle: 'Katalog modeli',
+    modSearchPh: 'Szukaj modelu lub providera…',
+    filterReady: 'Gotowe',
+    filterAll: 'Wszystkie',
+    logsTitle: 'Ostatnie zapytania (live)',
+    refreshBtn: '↻ Odśwież',
+    tabServer: 'Serwer',
+    tabKeys: 'Klucze',
+    tabModels: 'Modele',
+    tabLogs: 'Logi',
+    copied: 'Skopiowano!',
+    copyManual: 'Zaznacz i skopiuj ręcznie',
+    nativeOnly: 'Start/Stop serwera tylko z aplikacji na telefonie',
+    savedSettings: 'Zapisano ustawienia',
+    confirmRegen: 'Wygenerować nowy klucz LAN?',
+    pasteKey: 'Wklej klucz API',
+    addedKey: 'Dodano klucz dla: ',
+    removedKey: 'Usunięto klucz #',
+    testBtn: 'Testuj',
+    testErr: 'Błąd testu',
+    enterBaseUrl: 'Podaj Base URL',
+    addedCustom: 'Dodano własny endpoint!',
+    deletedItem: 'Usunięto ',
+    syncing: 'Pobieranie katalogu…',
+    updatedVer: 'Zaktualizowano: v',
+    errPrefix: 'Błąd: ',
+    syncErr: 'Błąd synchronizacji',
+    sendingTest: 'Wysyłanie zapytania przez router…',
+    noReply: 'brak odpowiedzi',
+    keySingle: 'KLUCZ',
+    keyPlural: 'KLUCZE',
+    badgeKeyless: 'BEZ KLUCZA',
+    badgeNoKey: 'BRAK KLUCZA',
+    deleteBtn: 'Usuń',
+    addMoreKeyPh: 'Dodaj kolejny klucz do puli…',
+    pasteKeyPh: 'Wklej klucz API…',
+    addKeyBtn: '+ Dodaj',
+    noModels: 'Brak modeli pasujących do filtra. Dodaj klucze w zakładce Klucze.',
+    badgeReady: 'GOTOWY',
+    badgeNeedsKey: 'WYMAGA KLUCZA',
+    pinBtn: 'Przypnij',
+    copyIdBtn: 'Kopiuj ID',
+    shownOf: (a, b) => `Pokazano ${a} z ${b} modeli — zawęź wyszukiwanie.`,
+    noLogs: 'Brak zapytań. Użyj zakładki Serwer → Szybki test albo wyślij zapytanie z sieci LAN.'
+  },
+  en: {
+    catPrefix: 'Catalog v',
+    running: 'Running',
+    stopped: 'Stopped',
+    startBtn: '▶ Start LAN server',
+    stopBtn: '■ Stop LAN server',
+    copy: 'Copy',
+    regenTitle: 'New key',
+    statReady: 'Ready models',
+    statReqs: 'Requests',
+    statBat: 'Battery',
+    routingTitle: 'Routing profile ("model": "auto")',
+    modeSmart: 'Smartest',
+    modeFast: 'Fastest',
+    modeReliable: 'Reliable',
+    pinnedLabel: 'Pinned model (default: auto)',
+    portLabel: 'LAN Port',
+    authTitle: 'Bearer / X-API-Key Auth',
+    authSub: 'Require LAN key on /v1/*',
+    batTitle: 'Battery Guard (≤10%)',
+    batSub: 'Stop server on low battery',
+    screenTitle: 'Keep screen on',
+    screenSub: 'Prevent screen sleep while app is open',
+    syncBtn: '↻ Sync catalog (api.freellmapi.co)',
+    quickTestTitle: 'Quick router test',
+    testPromptDefault: 'In one short sentence, tell me which model you are.',
+    testPromptPh: 'Enter test prompt…',
+    sendBtn: 'Send',
+    examplesTitle: 'Usage examples (OpenAI + Anthropic)',
+    snipHello: 'Hello!',
+    keysTitle: 'Provider keys (BYOK + keyless)',
+    provSearchPh: 'Search provider (e.g. groq, google, nvidia, openrouter)…',
+    customTitle: 'Add custom OpenAI-compatible endpoint (e.g. Ollama)',
+    cpNamePh: 'Name (e.g. My Ollama)',
+    cpUrlPh: 'Base URL (e.g. http://192.168.1.20:11434/v1)',
+    cpKeyPh: 'API Key (optional)',
+    cpModelPh: 'Default model (e.g. llama3.2)',
+    addEndpointBtn: '+ Add endpoint',
+    modelsTitle: 'Model catalog',
+    modSearchPh: 'Search model or provider…',
+    filterReady: 'Ready',
+    filterAll: 'All',
+    logsTitle: 'Recent requests (live)',
+    refreshBtn: '↻ Refresh',
+    tabServer: 'Server',
+    tabKeys: 'Keys',
+    tabModels: 'Models',
+    tabLogs: 'Logs',
+    copied: 'Copied!',
+    copyManual: 'Select and copy manually',
+    nativeOnly: 'Start/Stop server is only available in the Android app',
+    savedSettings: 'Settings saved',
+    confirmRegen: 'Generate a new LAN API key?',
+    pasteKey: 'Paste an API key',
+    addedKey: 'Added key for: ',
+    removedKey: 'Removed key #',
+    testBtn: 'Test',
+    testErr: 'Test failed',
+    enterBaseUrl: 'Enter Base URL',
+    addedCustom: 'Custom endpoint added!',
+    deletedItem: 'Deleted ',
+    syncing: 'Fetching catalog…',
+    updatedVer: 'Updated: v',
+    errPrefix: 'Error: ',
+    syncErr: 'Sync error',
+    sendingTest: 'Sending request through router…',
+    noReply: 'no response',
+    keySingle: 'KEY',
+    keyPlural: 'KEYS',
+    badgeKeyless: 'KEYLESS',
+    badgeNoKey: 'NO KEY',
+    deleteBtn: 'Delete',
+    addMoreKeyPh: 'Add another key to pool…',
+    pasteKeyPh: 'Paste API key…',
+    addKeyBtn: '+ Add',
+    noModels: 'No models match your filter. Add keys in the Keys tab.',
+    badgeReady: 'READY',
+    badgeNeedsKey: 'NEEDS KEY',
+    pinBtn: 'Pin',
+    copyIdBtn: 'Copy ID',
+    shownOf: (a, b) => `Showing ${a} of ${b} models — narrow your search.`,
+    noLogs: 'No requests yet. Use Server → Quick test or send a request over LAN.'
+  }
+};
+
+function detectLang(){
+  try {
+    const saved = localStorage.getItem('fl_lang');
+    if (saved === 'pl' || saved === 'en') return saved;
+  } catch(e) {}
+  return ((navigator.language || 'en').toLowerCase().startsWith('pl')) ? 'pl' : 'en';
+}
+
+let lang = detectLang();
+function t(k){ return (I18N[lang] && I18N[lang][k] !== undefined) ? I18N[lang][k] : (I18N.en[k] || k); }
+
+function applyI18n(){
+  document.documentElement.lang = lang;
+  document.getElementById('langBtn').textContent = lang.toUpperCase();
+  document.getElementById('regenBtn').title = t('regenTitle');
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    el.textContent = t(el.getAttribute('data-i18n'));
+  });
+  document.querySelectorAll('[data-i18n-ph]').forEach(el => {
+    el.placeholder = t(el.getAttribute('data-i18n-ph'));
+  });
+  const tp = document.getElementById('testPrompt');
+  if (!tp.value || tp.value === I18N.pl.testPromptDefault || tp.value === I18N.en.testPromptDefault) {
+    tp.value = t('testPromptDefault');
+  }
+  document.getElementById('modFilterBtn').textContent = onlyReadyModels ? t('filterReady') : t('filterAll');
+  if (state) renderAll();
+}
+
+function toggleLang(){
+  lang = (lang === 'pl') ? 'en' : 'pl';
+  try { localStorage.setItem('fl_lang', lang); } catch(e) {}
+  applyI18n();
+}
+
 const isNative = typeof window.AndroidBridge !== 'undefined';
 let state = null;
 let onlyReadyModels = true;
@@ -227,7 +437,7 @@ function toast(msg){
 function copyVal(txt){
   if (!txt) return;
   if (isNative) { window.AndroidBridge.copyText(txt); return; }
-  navigator.clipboard?.writeText(txt).then(()=>toast('Skopiowano!')).catch(()=>toast('Zaznacz i skopiuj ręcznie'));
+  navigator.clipboard?.writeText(txt).then(()=>toast(t('copied'))).catch(()=>toast(t('copyManual')));
 }
 
 let currentTab = 'server';
@@ -236,17 +446,17 @@ window.onerror = function(msg, src, line){
   if(eb){ eb.style.display='block'; eb.textContent='JS error: '+msg+' (line '+line+')'; }
 };
 
-function openTab(t){
-  currentTab = t;
+function openTab(tName){
+  currentTab = tName;
   document.querySelectorAll('.pane').forEach(p=>p.classList.remove('active'));
   document.querySelectorAll('.tab').forEach(b=>b.classList.remove('active'));
-  document.getElementById('pane-'+t).classList.add('active');
-  document.querySelector('.tab[data-t="'+t+'"]').classList.add('active');
+  document.getElementById('pane-'+tName).classList.add('active');
+  document.querySelector('.tab[data-t="'+tName+'"]').classList.add('active');
   window.scrollTo(0, 0);
   if(state){
-    if(t==='keys') renderProviders();
-    else if(t==='models') renderModels();
-    else if(t==='logs') renderLogs();
+    if(tName==='keys') renderProviders();
+    else if(tName==='models') renderModels();
+    else if(tName==='logs') renderLogs();
   }
 }
 
@@ -269,7 +479,7 @@ async function refreshState(){
 }
 
 async function toggleServer(){
-  if (!isNative) { toast('Start/Stop serwera tylko z aplikacji na telefonie'); return; }
+  if (!isNative) { toast(t('nativeOnly')); return; }
   const next = !state.running;
   state = JSON.parse(window.AndroidBridge.toggleServer(next));
   renderAll();
@@ -281,22 +491,22 @@ async function saveSettings(patch){
     ? JSON.parse(window.AndroidBridge.saveSettings(JSON.stringify(patch)))
     : await apiPost('/admin/settings', patch);
   renderAll();
-  toast('Zapisano ustawienia');
+  toast(t('savedSettings'));
 }
 
 function setMode(m){ saveSettings({routingMode:m}); }
-function regenKey(){ if(confirm('Wygenerować nowy klucz LAN?')) saveSettings({regenerateKey:true}); }
+function regenKey(){ if(confirm(t('confirmRegen'))) saveSettings({regenerateKey:true}); }
 function setKeepScreen(on){ if(isNative) window.AndroidBridge.setKeepScreenOn(on); }
 
 async function saveKey(pid){
   const inp = document.getElementById('key-'+pid);
   const val = inp ? inp.value.trim() : '';
-  if(!val){ toast('Wklej klucz API'); return; }
+  if(!val){ toast(t('pasteKey')); return; }
   state = isNative
     ? JSON.parse(window.AndroidBridge.saveKey(pid, val))
     : await apiPost('/admin/keys', {action:'add', platform:pid, apiKey:val});
   renderAll();
-  toast('Dodano klucz dla: '+pid);
+  toast(t('addedKey')+pid);
 }
 
 async function removeKey(pid, idx){
@@ -304,7 +514,7 @@ async function removeKey(pid, idx){
     ? JSON.parse(window.AndroidBridge.removeKey(pid, idx))
     : await apiPost('/admin/keys', {action:'remove', platform:pid, index:idx});
   renderAll();
-  toast('Usunięto klucz #'+(idx+1)+' ('+pid+')');
+  toast(t('removedKey')+(idx+1)+' ('+pid+')');
 }
 
 async function testKey(pid){
@@ -315,8 +525,8 @@ async function testKey(pid){
       ? JSON.parse(window.AndroidBridge.testKey(pid))
       : await apiPost('/admin/test-key', {platform:pid});
     toast((res.ok ? '✓ ' : '✗ ') + (res.message || res.status));
-  } catch(e) { toast('Błąd testu'); }
-  if(btn) btn.textContent = 'Testuj';
+  } catch(e) { toast(t('testErr')); }
+  if(btn) btn.textContent = t('testBtn');
   refreshState();
 }
 
@@ -325,7 +535,7 @@ async function addCustomProv(){
   const baseUrl = document.getElementById('cpUrl').value.trim();
   const apiKey = document.getElementById('cpKey').value.trim();
   const defaultModel = document.getElementById('cpModel').value.trim();
-  if(!baseUrl){ toast('Podaj Base URL'); return; }
+  if(!baseUrl){ toast(t('enterBaseUrl')); return; }
   const payload = {id:name.toLowerCase().replace(/[^a-z0-9]/g,'')||'custom', name, baseUrl, apiKey, defaultModel};
   state = isNative
     ? JSON.parse(window.AndroidBridge.addCustomProvider(JSON.stringify(payload)))
@@ -333,7 +543,7 @@ async function addCustomProv(){
   document.getElementById('cpName').value=''; document.getElementById('cpUrl').value='';
   document.getElementById('cpKey').value=''; document.getElementById('cpModel').value='';
   renderAll();
-  toast('Dodano własny endpoint!');
+  toast(t('addedCustom'));
 }
 
 async function delCustomProv(id){
@@ -342,18 +552,18 @@ async function delCustomProv(id){
     ? JSON.parse(window.AndroidBridge.addCustomProvider(JSON.stringify(payload)))
     : await apiPost('/admin/custom-provider', payload);
   renderAll();
-  toast('Usunięto '+id);
+  toast(t('deletedItem')+id);
 }
 
 async function syncCatalog(){
-  toast('Pobieranie katalogu…');
+  toast(t('syncing'));
   try {
     const r = isNative
       ? JSON.parse(window.AndroidBridge.syncCatalog())
       : await apiPost('/admin/sync-catalog', {});
-    if(r.ok){ toast('Zaktualizowano: v'+r.version); refreshState(); }
-    else toast('Błąd: '+(r.error||'nieznany'));
-  } catch(e){ toast('Błąd synchronizacji'); }
+    if(r.ok){ toast(t('updatedVer')+r.version); refreshState(); }
+    else toast(t('errPrefix')+(r.error||'unknown'));
+  } catch(e){ toast(t('syncErr')); }
 }
 
 async function runChatTest(){
@@ -362,7 +572,7 @@ async function runChatTest(){
   const btn = document.getElementById('testRunBtn');
   const out = document.getElementById('testOut');
   btn.disabled = true; btn.textContent = '…';
-  out.style.display = 'block'; out.textContent = 'Wysyłanie zapytania przez router…';
+  out.style.display = 'block'; out.textContent = t('sendingTest');
   setTimeout(async ()=>{
     try {
       const r = isNative
@@ -371,10 +581,10 @@ async function runChatTest(){
       if(r.ok){
         out.textContent = '[' + r.resolvedModel + ' · ' + r.latencyMs + ' ms]\n\n' + r.reply;
       } else {
-        out.textContent = 'Błąd (' + r.status + '): ' + (r.error || 'brak odpowiedzi');
+        out.textContent = t('errPrefix') + '(' + r.status + ') ' + (r.error || t('noReply'));
       }
-    } catch(e) { out.textContent = 'Błąd: ' + e; }
-    btn.disabled = false; btn.textContent = 'Wyślij';
+    } catch(e) { out.textContent = t('errPrefix') + e; }
+    btn.disabled = false; btn.textContent = t('sendBtn');
     refreshState();
   }, 50);
 }
@@ -385,20 +595,21 @@ function showSnip(kind){
   const base = state.baseUrl;
   const rootUrl = base.replace(/\/v1$/, '');
   const key = state.unifiedKey;
+  const hi = t('snipHello');
   let txt = '';
   if(kind === 'curl'){
-    txt = `curl ${base}/chat/completions \\\n  -H "Authorization: Bearer ${key}" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model":"auto","messages":[{"role":"user","content":"Cześć!"}]}'`;
+    txt = `curl ${base}/chat/completions \\\n  -H "Authorization: Bearer ${key}" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model":"auto","messages":[{"role":"user","content":"${hi}"}]}'`;
   } else if(kind === 'openai'){
-    txt = `from openai import OpenAI\n\nclient = OpenAI(base_url="${base}", api_key="${key}")\nr = client.chat.completions.create(\n    model="auto",\n    messages=[{"role": "user", "content": "Cześć!"}]\n)\nprint(r.choices[0].message.content)`;
+    txt = `from openai import OpenAI\n\nclient = OpenAI(base_url="${base}", api_key="${key}")\nr = client.chat.completions.create(\n    model="auto",\n    messages=[{"role": "user", "content": "${hi}"}]\n)\nprint(r.choices[0].message.content)`;
   } else {
-    txt = `from anthropic import Anthropic\n\nclient = Anthropic(base_url="${rootUrl}", api_key="${key}")\nr = client.messages.create(\n    model="auto",\n    max_tokens=256,\n    messages=[{"role": "user", "content": "Cześć!"}]\n)\nprint(r.content[0].text)`;
+    txt = `from anthropic import Anthropic\n\nclient = Anthropic(base_url="${rootUrl}", api_key="${key}")\nr = client.messages.create(\n    model="auto",\n    max_tokens=256,\n    messages=[{"role": "user", "content": "${hi}"}]\n)\nprint(r.content[0].text)`;
   }
   document.getElementById('snipPre').textContent = txt;
 }
 
 function toggleModelFilter(){
   onlyReadyModels = !onlyReadyModels;
-  document.getElementById('modFilterBtn').textContent = onlyReadyModels ? 'Gotowe' : 'Wszystkie';
+  document.getElementById('modFilterBtn').textContent = onlyReadyModels ? t('filterReady') : t('filterAll');
   renderModels();
 }
 
@@ -409,15 +620,15 @@ function pinModel(id){
 
 function renderAll(){
   if(!state) return;
-  document.getElementById('catVer').textContent = 'Katalog v' + state.catalogVersion + ' · MIT';
+  document.getElementById('catVer').textContent = t('catPrefix') + state.catalogVersion + ' · MIT';
   const pill = document.getElementById('statusPill');
   pill.className = 'pill ' + (state.running ? 'on' : 'off');
-  document.getElementById('statusTxt').textContent = state.running ? 'Działa' : 'Zatrzymany';
+  document.getElementById('statusTxt').textContent = state.running ? t('running') : t('stopped');
 
   const tbtn = document.getElementById('toggleBtn');
   if(isNative){
     tbtn.className = 'btn btn-full ' + (state.running ? 'btn-danger' : 'btn-primary');
-    tbtn.textContent = state.running ? '■ Zatrzymaj serwer LAN' : '▶ Uruchom serwer LAN';
+    tbtn.textContent = state.running ? t('stopBtn') : t('startBtn');
   } else {
     tbtn.style.display = 'none';
     document.getElementById('keepScreenRow').style.display = 'none';
@@ -451,15 +662,14 @@ function renderProviders(){
   if(!state) return;
   const q = (document.getElementById('provSearch').value || '').toLowerCase();
   const list = state.providers.filter(p => !q || p.name.toLowerCase().includes(q) || p.id.toLowerCase().includes(q));
-  // Sort ready first
   list.sort((a,b) => (b.ready - a.ready) || a.name.localeCompare(b.name));
   const el = document.getElementById('provList');
   el.innerHTML = list.map(p => {
     const keys = p.keys || [];
     const badge = keys.length > 0
-      ? `<span class="badge b-ok">${keys.length} ${keys.length===1?'KLUCZ':'KLUCZE'}</span>`
-      : (p.keyless ? '<span class="badge b-ok">BEZ KLUCZA</span>' : '<span class="badge b-dim">BRAK KLUCZA</span>');
-    const delBtn = p.custom ? `<button class="btn btn-danger btn-sm" onclick="delCustomProv('${p.id}')">Usuń</button>` : '';
+      ? `<span class="badge b-ok">${keys.length} ${keys.length===1?t('keySingle'):t('keyPlural')}</span>`
+      : (p.keyless ? `<span class="badge b-ok">${t('badgeKeyless')}</span>` : `<span class="badge b-dim">${t('badgeNoKey')}</span>`);
+    const delBtn = p.custom ? `<button class="btn btn-danger btn-sm" onclick="delCustomProv('${p.id}')">${t('deleteBtn')}</button>` : '';
     const keyRows = keys.length ? `<div style="margin-top:8px;display:grid;gap:5px">` + keys.map(k => {
       const kb = k.cooldownSec > 0
         ? `<span class="badge b-warn">COOLDOWN ${k.cooldownSec}s</span>`
@@ -474,9 +684,9 @@ function renderProviders(){
       <div class="item-sub">${esc(p.baseUrl)}</div>
       ${keyRows}
       <div class="row" style="margin-top:8px">
-        <input id="key-${p.id}" type="password" placeholder="${keys.length ? 'Dodaj kolejny klucz do puli…' : 'Wklej klucz API…'}">
-        <button class="btn btn-primary btn-sm" onclick="saveKey('${p.id}')">+ Dodaj</button>
-        <button class="btn btn-sm" id="tbtn-${p.id}" onclick="testKey('${p.id}')">Testuj</button>
+        <input id="key-${p.id}" type="password" placeholder="${keys.length ? t('addMoreKeyPh') : t('pasteKeyPh')}">
+        <button class="btn btn-primary btn-sm" onclick="saveKey('${p.id}')">${t('addKeyBtn')}</button>
+        <button class="btn btn-sm" id="tbtn-${p.id}" onclick="testKey('${p.id}')">${t('testBtn')}</button>
         ${delBtn}
       </div>
     </div>`;
@@ -491,30 +701,30 @@ function renderModels(){
   const shown = list.slice(0, 120);
   const el = document.getElementById('modList');
   if(!shown.length){
-    el.innerHTML = '<div class="item-sub">Brak modeli pasujących do filtra. Dodaj klucze w zakładce Klucze.</div>';
+    el.innerHTML = `<div class="item-sub">${t('noModels')}</div>`;
     return;
   }
   el.innerHTML = shown.map(m => {
     const b = m.cooldownSec > 0 ? `<span class="badge b-warn">COOLDOWN ${m.cooldownSec}s</span>`
-      : (m.ready ? '<span class="badge b-ok">GOTOWY</span>' : '<span class="badge b-dim">WYMAGA KLUCZA</span>');
+      : (m.ready ? `<span class="badge b-ok">${t('badgeReady')}</span>` : `<span class="badge b-dim">${t('badgeNeedsKey')}</span>`);
     const ctx = m.contextWindow ? Math.round(m.contextWindow/1000)+'K' : '-';
     const lat = m.avgLatencyMs ? ` · ${m.avgLatencyMs}ms` : '';
     return `<div class="item">
       <div class="item-title"><span>${esc(m.displayName)}</span>${b}</div>
       <div class="item-sub">${esc(m.id)} · ${esc(m.sizeLabel||'Chat')} · ctx ${ctx}${lat}</div>
       <div class="row-wrap" style="margin-top:6px">
-        <button class="btn btn-sm" onclick="pinModel('${esc(m.id)}')">Przypnij</button>
-        <button class="btn btn-sm" onclick="copyVal('${esc(m.id)}')">Kopiuj ID</button>
+        <button class="btn btn-sm" onclick="pinModel('${esc(m.id)}')">${t('pinBtn')}</button>
+        <button class="btn btn-sm" onclick="copyVal('${esc(m.id)}')">${t('copyIdBtn')}</button>
       </div>
     </div>`;
-  }).join('') + (list.length > 120 ? `<div class="item-sub" style="text-align:center;padding:8px">Pokazano 120 z ${list.length} modeli — zawęź wyszukiwanie.</div>` : '');
+  }).join('') + (list.length > 120 ? `<div class="item-sub" style="text-align:center;padding:8px">${t('shownOf')(120, list.length)}</div>` : '');
 }
 
 function renderLogs(){
   if(!state) return;
   const el = document.getElementById('logList');
   if(!state.logs || !state.logs.length){
-    el.innerHTML = '<div class="item-sub">Brak zapytań. Użyj zakładki Serwer → Szybki test albo wyślij zapytanie z sieci LAN.</div>';
+    el.innerHTML = `<div class="item-sub">${t('noLogs')}</div>`;
     return;
   }
   el.innerHTML = state.logs.map(l => {
@@ -532,6 +742,7 @@ function esc(s){
   return String(s||'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 
+applyI18n();
 refreshState();
 setInterval(()=>{
   const act = document.querySelector('.pane.active')?.id;
