@@ -99,6 +99,10 @@ public class LanHttpServer {
             String method = parts[0].toUpperCase(Locale.US);
             String fullPath = parts[1];
             String path = fullPath.contains("?") ? fullPath.substring(0, fullPath.indexOf('?')) : fullPath;
+            // Normalize double /v1/v1/ prefix (e.g. Anthropic SDK when base_url already ends with /v1)
+            if (path.startsWith("/v1/v1/")) {
+                path = path.substring(3);
+            }
 
             Map<String, String> headers = new HashMap<>();
             String line;
@@ -123,7 +127,7 @@ public class LanHttpServer {
                 JSONObject pong = new JSONObject();
                 pong.put("ok", true);
                 pong.put("service", "FreeLLM LAN");
-                pong.put("version", "1.2.1");
+                pong.put("version", "1.2.2");
                 pong.put("modelsReady", store.buildStateJson().optInt("readyModelCount", 0));
                 sendJson(out, 200, pong.toString());
                 return;
@@ -174,6 +178,12 @@ public class LanHttpServer {
                 if ("POST".equals(method) && "/v1/messages".equals(path)) {
                     handleAnthropicMessages(bodyStr, out);
                     notifyHandled();
+                    return;
+                }
+
+                if ("POST".equals(method) && "/v1/messages/count_tokens".equals(path)) {
+                    int est = Math.max(1, bodyStr.length() / 4);
+                    sendJson(out, 200, "{\"input_tokens\":" + est + "}");
                     return;
                 }
 
