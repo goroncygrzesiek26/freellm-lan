@@ -1,0 +1,659 @@
+package com.freellmlan.router;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.BatteryManager;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.NetworkInterface;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Enumeration;
+import java.util.LinkedHashMap;
+import java.util.LinkedList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+
+public class RouterStore {
+
+    public static class ProviderInfo {
+        public String id;
+        public String name;
+        public String baseUrl;
+        public boolean keyless;
+        public boolean custom;
+        public String keyUrl;
+    }
+
+    public static class ModelInfo {
+        public String platform;
+        public String modelId;
+        public String displayName;
+        public int intelligenceRank;
+        public int speedRank;
+        public String sizeLabel;
+        public int contextWindow;
+        public String quotaLabel;
+        public boolean supportsTools;
+        public boolean supportsVision;
+
+        public String fullId() {
+            return platform + ":" + modelId;
+        }
+    }
+
+    public static class ModelMetrics {
+        public long cooldownUntilMs = 0;
+        public int successCount = 0;
+        public int errorCount = 0;
+        public int rateLimitHits = 0;
+        public long avgLatencyMs = 0;
+        public String lastError = "";
+    }
+
+    public static class RequestLog {
+        public long ts;
+        public String endpoint;
+        public String requestedModel;
+        public String resolvedModel;
+        public int status;
+        public long latencyMs;
+        public String error;
+    }
+
+    private static volatile RouterStore instance;
+    private final Context appContext;
+    private final SharedPreferences prefs;
+
+    private final Map<String, ProviderInfo> providers = new LinkedHashMap<>();
+    private final List<ModelInfo> models = new ArrayList<>();
+    private final Map<String, ModelMetrics> metrics = new ConcurrentHashMap<>();
+    private final Map<String, Long> keyCooldowns = new ConcurrentHashMap<>();
+    private final Map<String, Integer> keyRrIndex = new ConcurrentHashMap<>();
+    private final LinkedList<RequestLog> recentLogs = new LinkedList<>();
+    private final AtomicInteger totalRequests = new AtomicInteger(0);
+
+    private volatile String catalogVersion = "bundled";
+    private volatile boolean serverRunning = false;
+    private volatile String lastServerError = "";
+
+    private RouterStore(Context ctx) {
+        this.appContext = ctx.getApplicationContext();
+        this.prefs = appContext.getSharedPreferences("freellm_lan_prefs", Context.MODE_PRIVATE);
+        ensureUnifiedKey();
+        reloadCatalog();
+    }
+
+    public static RouterStore get(Context ctx) {
+        if (instance == null) {
+            synchronized (RouterStore.class) {
+                if (instance == null) {
+                    instance = new RouterStore(ctx);
+                }
+            }
+        }
+        return instance;
+    }
+
+    private void ensureUnifiedKey() {
+        if (!prefs.contains("unified_api_key")) {
+            regenerateUnifiedKey();
+        }
+    }
+
+    public String regenerateUnifiedKey() {
+        byte[] b = new byte[18];
+        new SecureRandom().nextBytes(b);
+        StringBuilder sb = new StringBuilder("fla_lan_");
+        for (byte x : b) {
+            sb.append(String.format("%02x", x));
+        }
+        String k = sb.toString();
+        prefs.edit().putString("unified_api_key", k).apply();
+        return k;
+    }
+
+    public String getUnifiedKey() { return prefs.getString("unified_api_key", ""); }
+    public int getPort() { return prefs.getInt("server_port", 8787); }
+    public void setPort(int port) {
+        if (port < 1024 || port > 65535) port = 8787;
+        prefs.edit().putInt("server_port", port).apply();
+    }
+
+    public String getRoutingMode() { return prefs.getString("routing_mode", "smart"); }
+    public void setRoutingMode(String mode) {
+        if (!"smart".equals(mode) && !"fast".equals(mode) && !"reliable".equals(mode)) mode = "smart";
+        prefs.edit().putString("routing_mode", mode).apply();
+    }
+
+    public String getPinnedModel() { return prefs.getString("pinned_model", "auto"); }
+    public void setPinnedModel(String m) {
+        prefs.edit().putString("pinned_model", (m == null || m.trim().isEmpty()) ? "auto" : m.trim()).apply();
+    }
+
+    public boolean isBatteryGuard() { return prefs.getBoolean("battery_guard", true); }
+    public void setBatteryGuard(boolean v) { prefs.edit().putBoolean("battery_guard", v).apply(); }
+
+    public boolean isRequireAuth() { return prefs.getBoolean("require_auth", true); }
+    public void setRequireAuth(boolean v) { prefs.edit().putBoolean("require_auth", v).apply(); }
+
+    public List<String> getApiKeys(String platform) {
+        List<String> out = new ArrayList<>();
+        String json = prefs.getString("keys_" + platform, null);
+        if (json != null) {
+            try {
+                JSONArray arr = new JSONArray(json);
+                for (int i = 0; i < arr.length(); i++) {
+                    String k = arr.optString(i, "").trim();
+                    if (!k.isEmpty() && !out.contains(k)) out.add(k);
+                }
+            } catch (Exception ignored) {}
+        }
+        // Migrate legacy single key if present
+        String legacy = prefs.getString("key_" + platform, "").trim();
+        if (!legacy.isEmpty() && !out.contains(legacy)) {
+            out.add(legacy);
+            saveKeyList(platform, out);
+            prefs.edit().remove("key_" + platform).apply();
+        }
+        return out;
+    }
+
+    private void saveKeyList(String platform, List<String> list) {
+        JSONArray arr = new JSONArray();
+        for (String k : list) arr.put(k);
+        prefs.edit().putString("keys_" + platform, arr.toString()).apply();
+    }
+
+    public String getApiKey(String platform) {
+        List<String> list = getApiKeys(platform);
+        return list.isEmpty() ? "" : list.get(0);
+    }
+
+    public synchronized void addApiKey(String platform, String key) {
+        if (key == null || key.trim().isEmpty()) return;
+        String clean = key.trim();
+        List<String> list = getApiKeys(platform);
+        if (!list.contains(clean)) {
+            list.add(clean);
+            saveKeyList(platform, list);
+        }
+    }
+
+    public synchronized void removeApiKey(String platform, int index) {
+        List<String> list = getApiKeys(platform);
+        if (index >= 0 && index < list.size()) {
+            String removed = list.remove(index);
+            keyCooldowns.remove(platform + "::" + removed);
+            saveKeyList(platform, list);
+        }
+    }
+
+    public synchronized void setApiKey(String platform, String key) {
+        if (key == null || key.trim().isEmpty()) {
+            prefs.edit().remove("key_" + platform).remove("keys_" + platform).apply();
+        } else {
+            addApiKey(platform, key);
+        }
+    }
+
+    public synchronized String pickNextKey(String platform, java.util.Set<String> triedKeys) {
+        List<String> keys = getApiKeys(platform);
+        if (keys.isEmpty()) return "";
+        long now = System.currentTimeMillis();
+        int n = keys.size();
+        int start = keyRrIndex.getOrDefault(platform, 0) % n;
+
+        // First pass: round-robin for non-cooled-down, untried key
+        for (int i = 0; i < n; i++) {
+            int idx = (start + i) % n;
+            String k = keys.get(idx);
+            if (triedKeys != null && triedKeys.contains(k)) continue;
+            long cd = keyCooldowns.getOrDefault(platform + "::" + k, 0L);
+            if (cd <= now) {
+                keyRrIndex.put(platform, (idx + 1) % n);
+                return k;
+            }
+        }
+        // Second pass: any untried key (even if cooled down)
+        for (int i = 0; i < n; i++) {
+            int idx = (start + i) % n;
+            String k = keys.get(idx);
+            if (triedKeys != null && triedKeys.contains(k)) continue;
+            keyRrIndex.put(platform, (idx + 1) % n);
+            return k;
+        }
+        return null; // all keys for this provider already tried in this request
+    }
+
+    public void recordKeyFailure(String platform, String key, int httpStatus) {
+        if (key == null || key.isEmpty()) return;
+        long now = System.currentTimeMillis();
+        if (httpStatus == 429) {
+            keyCooldowns.put(platform + "::" + key, now + 90_000L);
+        } else if (httpStatus == 401 || httpStatus == 403) {
+            keyCooldowns.put(platform + "::" + key, now + 300_000L);
+        } else if (httpStatus >= 500 || httpStatus == 0) {
+            keyCooldowns.put(platform + "::" + key, now + 20_000L);
+        }
+    }
+
+    public void recordKeySuccess(String platform, String key) {
+        if (key == null || key.isEmpty()) return;
+        keyCooldowns.remove(platform + "::" + key);
+    }
+
+    public boolean hasUsableAuth(ProviderInfo p) {
+        if (p == null) return false;
+        return !getApiKeys(p.id).isEmpty() || p.keyless;
+    }
+
+    public boolean isServerRunning() { return serverRunning; }
+    public void setServerRunning(boolean running) { this.serverRunning = running; }
+    public String getLastServerError() { return lastServerError; }
+    public void setLastServerError(String err) { this.lastServerError = err == null ? "" : err; }
+    public int getTotalRequests() { return totalRequests.get(); }
+    public String getCatalogVersion() { return catalogVersion; }
+
+    public synchronized void reloadCatalog() {
+        providers.clear();
+        models.clear();
+        try {
+            String raw = null;
+            File synced = new File(appContext.getFilesDir(), "catalog_synced.json");
+            if (synced.exists() && synced.length() > 100) {
+                raw = readStream(new FileInputStream(synced));
+            } else {
+                raw = readStream(appContext.getAssets().open("catalog.json"));
+            }
+            parseCatalogJson(raw);
+            loadCustomProviders();
+        } catch (Exception e) {
+            lastServerError = "Catalog load error: " + e.getMessage();
+        }
+    }
+
+    private void parseCatalogJson(String raw) throws Exception {
+        JSONObject root = new JSONObject(raw);
+        catalogVersion = root.optString("version", "bundled");
+
+        JSONArray pArr = root.optJSONArray("providers");
+        if (pArr != null) {
+            for (int i = 0; i < pArr.length(); i++) {
+                JSONObject o = pArr.getJSONObject(i);
+                ProviderInfo p = new ProviderInfo();
+                p.id = o.getString("id");
+                p.name = o.optString("name", p.id);
+                p.baseUrl = o.optString("baseUrl", "").replaceAll("/+$", "");
+                p.keyless = o.optBoolean("keyless", false);
+                p.keyUrl = o.optString("keyUrl", "");
+                p.custom = false;
+                if (!p.baseUrl.isEmpty()) {
+                    providers.put(p.id, p);
+                }
+            }
+        }
+
+        JSONArray mArr = root.optJSONArray("models");
+        if (mArr != null) {
+            for (int i = 0; i < mArr.length(); i++) {
+                JSONObject o = mArr.getJSONObject(i);
+                String pid = o.optString("platform", "");
+                if (!providers.containsKey(pid)) continue;
+                if (o.has("enabled") && !o.optBoolean("enabled", true)) continue;
+                ModelInfo m = new ModelInfo();
+                m.platform = pid;
+                m.modelId = o.optString("modelId", "");
+                if (m.modelId.isEmpty()) continue;
+                m.displayName = o.optString("displayName", m.modelId);
+                m.intelligenceRank = o.optInt("intelligenceRank", 999);
+                m.speedRank = o.optInt("speedRank", 999);
+                m.sizeLabel = o.optString("sizeLabel", "");
+                m.contextWindow = o.optInt("contextWindow", 0);
+                m.quotaLabel = o.optString("quotaLabel", "");
+                m.supportsTools = o.optBoolean("supportsTools", false);
+                m.supportsVision = o.optBoolean("supportsVision", false);
+                models.add(m);
+            }
+        }
+    }
+
+    private void loadCustomProviders() {
+        String raw = prefs.getString("custom_providers_json", "[]");
+        try {
+            JSONArray arr = new JSONArray(raw);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.getJSONObject(i);
+                ProviderInfo p = new ProviderInfo();
+                p.id = o.getString("id");
+                p.name = o.optString("name", p.id);
+                p.baseUrl = o.getString("baseUrl").replaceAll("/+$", "");
+                p.keyless = o.optBoolean("keyless", false);
+                p.custom = true;
+                providers.put(p.id, p);
+
+                String defModel = o.optString("defaultModel", "");
+                if (!defModel.isEmpty()) {
+                    ModelInfo m = new ModelInfo();
+                    m.platform = p.id;
+                    m.modelId = defModel;
+                    m.displayName = defModel + " (" + p.name + ")";
+                    m.intelligenceRank = 50;
+                    m.speedRank = 20;
+                    m.sizeLabel = "Custom";
+                    m.contextWindow = 128000;
+                    m.quotaLabel = "Custom endpoint";
+                    models.add(m);
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
+    public synchronized void addCustomProvider(String id, String name, String baseUrl, String apiKey, String defaultModel) throws Exception {
+        String cleanId = id.toLowerCase().replaceAll("[^a-z0-9_-]", "");
+        if (cleanId.isEmpty()) cleanId = "custom_" + (System.currentTimeMillis() % 10000);
+        JSONArray arr = new JSONArray(prefs.getString("custom_providers_json", "[]"));
+        JSONArray next = new JSONArray();
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.getJSONObject(i);
+            if (!cleanId.equals(o.optString("id"))) next.put(o);
+        }
+        JSONObject item = new JSONObject();
+        item.put("id", cleanId);
+        item.put("name", name == null || name.trim().isEmpty() ? cleanId : name.trim());
+        item.put("baseUrl", baseUrl.trim().replaceAll("/+$", ""));
+        item.put("keyless", apiKey == null || apiKey.trim().isEmpty());
+        item.put("defaultModel", defaultModel == null ? "" : defaultModel.trim());
+        next.put(item);
+        prefs.edit().putString("custom_providers_json", next.toString()).apply();
+        if (apiKey != null && !apiKey.trim().isEmpty()) {
+            setApiKey(cleanId, apiKey.trim());
+        }
+        reloadCatalog();
+    }
+
+    public synchronized void deleteCustomProvider(String id) throws Exception {
+        JSONArray arr = new JSONArray(prefs.getString("custom_providers_json", "[]"));
+        JSONArray next = new JSONArray();
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.getJSONObject(i);
+            if (!id.equals(o.optString("id"))) next.put(o);
+        }
+        prefs.edit().putString("custom_providers_json", next.toString()).apply();
+        setApiKey(id, "");
+        reloadCatalog();
+    }
+
+    public String syncCatalogFromFeed() throws Exception {
+        // Keep our bundled provider baseUrls, update models from public api.freellmapi.co/v1/latest
+        HttpURLConnection conn = (HttpURLConnection) new URL("https://api.freellmapi.co/v1/latest").openConnection();
+        conn.setConnectTimeout(15000);
+        conn.setReadTimeout(20000);
+        conn.setRequestProperty("User-Agent", "FreeLLMLAN/1.0");
+        int code = conn.getResponseCode();
+        if (code != 200) throw new Exception("HTTP " + code);
+        String body = readStream(conn.getInputStream());
+        JSONObject feed = new JSONObject(body);
+
+        // Merge with bundled provider baseUrls
+        String bundledRaw = readStream(appContext.getAssets().open("catalog.json"));
+        JSONObject bundled = new JSONObject(bundledRaw);
+        JSONObject merged = new JSONObject();
+        merged.put("version", feed.optString("version", bundled.optString("version")));
+        merged.put("providers", bundled.getJSONArray("providers"));
+        merged.put("models", feed.getJSONArray("models"));
+
+        File synced = new File(appContext.getFilesDir(), "catalog_synced.json");
+        try (FileOutputStream fos = new FileOutputStream(synced)) {
+            fos.write(merged.toString().getBytes(StandardCharsets.UTF_8));
+        }
+        reloadCatalog();
+        return catalogVersion;
+    }
+
+    public synchronized List<ProviderInfo> getProviders() {
+        return new ArrayList<>(providers.values());
+    }
+
+    public synchronized ProviderInfo getProvider(String id) {
+        return providers.get(id);
+    }
+
+    public synchronized List<ModelInfo> getModels() {
+        return new ArrayList<>(models);
+    }
+
+    public ModelMetrics getMetrics(String fullId) {
+        ModelMetrics m = metrics.get(fullId);
+        if (m == null) {
+            m = new ModelMetrics();
+            metrics.put(fullId, m);
+        }
+        return m;
+    }
+
+    public void recordSuccess(String fullId, long latencyMs) {
+        ModelMetrics m = getMetrics(fullId);
+        synchronized (m) {
+            m.successCount++;
+            m.cooldownUntilMs = 0;
+            m.lastError = "";
+            if (m.avgLatencyMs == 0) m.avgLatencyMs = latencyMs;
+            else m.avgLatencyMs = (m.avgLatencyMs * 3 + latencyMs) / 4;
+        }
+    }
+
+    public void recordFailure(String fullId, int httpStatus, String err) {
+        ModelMetrics m = getMetrics(fullId);
+        synchronized (m) {
+            m.errorCount++;
+            m.lastError = err == null ? ("HTTP " + httpStatus) : err;
+            long now = System.currentTimeMillis();
+            if (httpStatus == 429) {
+                m.rateLimitHits++;
+                m.cooldownUntilMs = now + 90_000L; // 90s cooldown on 429
+            } else if (httpStatus >= 500 || httpStatus == 0) {
+                m.cooldownUntilMs = now + 30_000L; // 30s cooldown on server/network error
+            } else if (httpStatus == 401 || httpStatus == 403 || httpStatus == 404) {
+                m.cooldownUntilMs = now + 180_000L; // 3m cooldown on auth/missing model
+            }
+        }
+    }
+
+    public void addLog(String endpoint, String reqModel, String resModel, int status, long latencyMs, String err) {
+        totalRequests.incrementAndGet();
+        RequestLog log = new RequestLog();
+        log.ts = System.currentTimeMillis();
+        log.endpoint = endpoint;
+        log.requestedModel = reqModel;
+        log.resolvedModel = resModel;
+        log.status = status;
+        log.latencyMs = latencyMs;
+        log.error = err == null ? "" : err;
+        synchronized (recentLogs) {
+            recentLogs.addFirst(log);
+            while (recentLogs.size() > 60) recentLogs.removeLast();
+        }
+    }
+
+    public List<RequestLog> getRecentLogs() {
+        synchronized (recentLogs) {
+            return new ArrayList<>(recentLogs);
+        }
+    }
+
+    public int getBatteryPercent() {
+        try {
+            BatteryManager bm = (BatteryManager) appContext.getSystemService(Context.BATTERY_SERVICE);
+            if (bm != null) {
+                int lvl = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
+                if (lvl >= 0 && lvl <= 100) return lvl;
+            }
+        } catch (Exception ignored) {}
+        return -1;
+    }
+
+    public boolean isCharging() {
+        try {
+            BatteryManager bm = (BatteryManager) appContext.getSystemService(Context.BATTERY_SERVICE);
+            if (bm != null) return bm.isCharging();
+        } catch (Exception ignored) {}
+        return false;
+    }
+
+    public static String getLanIpAddress() {
+        try {
+            String fallback = "127.0.0.1";
+            Enumeration<NetworkInterface> ifaces = NetworkInterface.getNetworkInterfaces();
+            while (ifaces != null && ifaces.hasMoreElements()) {
+                NetworkInterface ni = ifaces.nextElement();
+                if (!ni.isUp() || ni.isLoopback()) continue;
+                String name = ni.getName().toLowerCase();
+                Enumeration<InetAddress> addrs = ni.getInetAddresses();
+                while (addrs.hasMoreElements()) {
+                    InetAddress addr = addrs.nextElement();
+                    if (addr instanceof Inet4Address && !addr.isLoopbackAddress()) {
+                        String ip = addr.getHostAddress();
+                        if (name.startsWith("wlan") || name.startsWith("eth") || name.startsWith("ap")) {
+                            return ip;
+                        }
+                        fallback = ip;
+                    }
+                }
+            }
+            return fallback;
+        } catch (Exception e) {
+            return "127.0.0.1";
+        }
+    }
+
+    public JSONObject buildStateJson() throws Exception {
+        JSONObject root = new JSONObject();
+        String ip = getLanIpAddress();
+        int port = getPort();
+        root.put("running", serverRunning);
+        root.put("ip", ip);
+        root.put("port", port);
+        root.put("baseUrl", "http://" + ip + ":" + port + "/v1");
+        root.put("connectUrl", "http://" + ip + ":" + port + "/connect");
+        root.put("unifiedKey", getUnifiedKey());
+        root.put("routingMode", getRoutingMode());
+        root.put("pinnedModel", getPinnedModel());
+        root.put("batteryGuard", isBatteryGuard());
+        root.put("requireAuth", isRequireAuth());
+        root.put("batteryPercent", getBatteryPercent());
+        root.put("charging", isCharging());
+        root.put("totalRequests", totalRequests.get());
+        root.put("catalogVersion", catalogVersion);
+        root.put("lastError", lastServerError);
+
+        JSONArray pArr = new JSONArray();
+        List<ProviderInfo> plist = getProviders();
+        long nowKeys = System.currentTimeMillis();
+        for (ProviderInfo p : plist) {
+            JSONObject o = new JSONObject();
+            o.put("id", p.id);
+            o.put("name", p.name);
+            o.put("baseUrl", p.baseUrl);
+            o.put("keyless", p.keyless);
+            o.put("custom", p.custom);
+            o.put("keyUrl", p.keyUrl);
+            List<String> keys = getApiKeys(p.id);
+            o.put("hasKey", !keys.isEmpty());
+            o.put("keyCount", keys.size());
+            o.put("keyMasked", keys.isEmpty() ? "" : maskKey(keys.get(0)));
+            JSONArray kArr = new JSONArray();
+            for (int ki = 0; ki < keys.size(); ki++) {
+                String kv = keys.get(ki);
+                JSONObject ko = new JSONObject();
+                ko.put("index", ki);
+                ko.put("masked", maskKey(kv));
+                long cd = keyCooldowns.getOrDefault(p.id + "::" + kv, 0L);
+                ko.put("cooldownSec", Math.max(0, (cd - nowKeys) / 1000));
+                kArr.put(ko);
+            }
+            o.put("keys", kArr);
+            o.put("ready", hasUsableAuth(p));
+            pArr.put(o);
+        }
+        root.put("providers", pArr);
+
+        JSONArray mArr = new JSONArray();
+        long now = System.currentTimeMillis();
+        int readyCount = 0;
+        for (ModelInfo m : getModels()) {
+            ProviderInfo p = getProvider(m.platform);
+            boolean ready = hasUsableAuth(p);
+            if (ready) readyCount++;
+            ModelMetrics mm = getMetrics(m.fullId());
+            JSONObject o = new JSONObject();
+            o.put("id", m.fullId());
+            o.put("platform", m.platform);
+            o.put("modelId", m.modelId);
+            o.put("displayName", m.displayName);
+            o.put("sizeLabel", m.sizeLabel);
+            o.put("contextWindow", m.contextWindow);
+            o.put("quotaLabel", m.quotaLabel);
+            o.put("intelligenceRank", m.intelligenceRank);
+            o.put("speedRank", m.speedRank);
+            o.put("supportsTools", m.supportsTools);
+            o.put("supportsVision", m.supportsVision);
+            o.put("ready", ready);
+            o.put("cooldownSec", Math.max(0, (mm.cooldownUntilMs - now) / 1000));
+            o.put("successCount", mm.successCount);
+            o.put("errorCount", mm.errorCount);
+            o.put("avgLatencyMs", mm.avgLatencyMs);
+            mArr.put(o);
+        }
+        root.put("readyModelCount", readyCount);
+        root.put("totalModelCount", mArr.length());
+        root.put("models", mArr);
+
+        JSONArray lArr = new JSONArray();
+        for (RequestLog l : getRecentLogs()) {
+            JSONObject o = new JSONObject();
+            o.put("ts", l.ts);
+            o.put("endpoint", l.endpoint);
+            o.put("requestedModel", l.requestedModel);
+            o.put("resolvedModel", l.resolvedModel);
+            o.put("status", l.status);
+            o.put("latencyMs", l.latencyMs);
+            o.put("error", l.error);
+            lArr.put(o);
+        }
+        root.put("logs", lArr);
+        return root;
+    }
+
+    private static String maskKey(String k) {
+        if (k == null || k.isEmpty()) return "";
+        if (k.length() <= 8) return "••••";
+        return k.substring(0, 4) + "••••" + k.substring(k.length() - 4);
+    }
+
+    public static String readStream(InputStream is) throws Exception {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = is.read(buf)) != -1) {
+            baos.write(buf, 0, n);
+        }
+        is.close();
+        return baos.toString("UTF-8");
+    }
+}

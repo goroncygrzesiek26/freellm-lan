@@ -1,0 +1,42 @@
+# FreeLLM LAN
+
+Lightweight (~57 KB), open-source native Android app that turns your phone into a local **OpenAI- and Anthropic-compatible LLM router & LAN server** with smart `"auto"` routing, multi-key pooling, automatic failover, and a built-in web dashboard.
+
+Provider and model catalog metadata is derived from [tashfeenahmed/freellmapi](https://github.com/tashfeenahmed/freellmapi) (MIT License).
+
+## Features
+
+- **OpenAI & Anthropic API endpoints** on your local Wi-Fi (`0.0.0.0:8787`):
+  - `POST /v1/chat/completions` (non-streaming & SSE `text/event-stream`)
+  - `POST /v1/messages` (Anthropic Messages API with live OpenAI↔Anthropic translation & SSE)
+  - `GET /v1/models`
+  - `GET /api/ping`
+  - `GET /connect` (ready-to-copy `curl`, Python OpenAI, and Python Anthropic snippets)
+  - `GET /` (full web dashboard accessible from any device on your LAN)
+- **Smart `"model": "auto"` router & provider-diverse failover:**
+  - 3 routing profiles: **Smart** (55% intelligence / 35% reliability / 10% speed), **Fast** (55% speed / 35% reliability / 10% intelligence), and **Reliable** (70% reliability / 15% speed / 15% intelligence).
+  - Automatic cooldowns on `429` / `5xx` / auth errors and automatic failover across different providers.
+- **Multi-Key Pool per provider (Round-Robin + Key Failover):**
+  - Add multiple API keys for the same provider (e.g., Google AI Studio, Groq, NVIDIA NIM, OpenRouter, Cerebras, Mistral).
+  - Requests rotate round-robin across active keys; if key #1 hits `429`, only that key enters cooldown and the router immediately retries on key #2 of the same provider before failing over.
+- **Keyless & BYOK catalog:**
+  - 46 preconfigured providers & 426 chat models (including keyless gateways like OVHcloud, Kilo Gateway, AI Horde, Airforce, Pollinations).
+  - Add custom OpenAI-compatible endpoints (e.g., local Ollama).
+  - One-tap catalog sync from `https://api.freellmapi.co/v1/latest`.
+- **Android background reliability:**
+  - Runs inside a `ForegroundService` (`connectedDevice`) with live notification, `WifiLock` + `WakeLock`, and **Battery Guard** (auto-stops at ≤10% battery unless charging).
+  - Unified LAN API key (`Authorization: Bearer` or `X-API-Key`).
+
+## Building
+
+Requires Android Build Tools (`aapt2`, `d8`, `zipalign`, `apksigner`), JDK 11+, `keytool`, `python3`, and an `android.jar` (API 33/34+).
+
+```bash
+ANDROID_JAR=/path/to/android.jar ./build.sh
+```
+
+The signed APK is output to `build/FreeLLM-LAN-1.0.0-signed.apk`.
+
+## License
+
+MIT License — see [LICENSE](LICENSE).
