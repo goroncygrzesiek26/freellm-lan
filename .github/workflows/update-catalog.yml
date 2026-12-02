@@ -1,0 +1,37 @@
+name: Update Model Catalog
+
+on:
+  schedule:
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-catalog:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run catalog updater
+        run: python3 scripts/update_catalog.py
+
+      - name: Commit updated catalog if changed
+        run: |
+          if git diff --quiet assets/catalog.json; then
+            echo "Catalog unchanged, nothing to commit."
+            exit 0
+          fi
+          VER=$(python3 -c "import json; print(json.load(open('assets/catalog.json'))['version'])")
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/catalog.json
+          git commit -m "chore(catalog): auto-update catalog v${VER}"
+          git push

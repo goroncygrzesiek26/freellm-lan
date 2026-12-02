@@ -459,24 +459,34 @@ public class RouterStore {
         reloadCatalog();
     }
 
+    public static final String CATALOG_FEED_URL =
+            "https://raw.githubusercontent.com/goroncygrzesiek26/freellm-lan/main/assets/catalog.json";
+
     public String syncCatalogFromFeed() throws Exception {
-        // Keep our bundled provider baseUrls, update models from public api.freellmapi.co/v1/latest
-        HttpURLConnection conn = (HttpURLConnection) new URL("https://api.freellmapi.co/v1/latest").openConnection();
+        // Fetch our own self-hosted catalog (providers + models) directly from GitHub
+        HttpURLConnection conn = (HttpURLConnection) new URL(CATALOG_FEED_URL).openConnection();
         conn.setConnectTimeout(15000);
         conn.setReadTimeout(20000);
-        conn.setRequestProperty("User-Agent", "FreeLLMLAN/1.0");
+        conn.setRequestProperty("User-Agent", "FreeLLMLAN/1.1");
         int code = conn.getResponseCode();
         if (code != 200) throw new Exception("HTTP " + code);
         String body = readStream(conn.getInputStream());
         JSONObject feed = new JSONObject(body);
+        JSONArray feedProviders = feed.optJSONArray("providers");
+        JSONArray feedModels = feed.optJSONArray("models");
+        if (feedModels == null || feedModels.length() == 0) {
+            throw new Exception("Invalid catalog feed (empty models)");
+        }
 
-        // Merge with bundled provider baseUrls
-        String bundledRaw = readStream(appContext.getAssets().open("catalog.json"));
-        JSONObject bundled = new JSONObject(bundledRaw);
         JSONObject merged = new JSONObject();
-        merged.put("version", feed.optString("version", bundled.optString("version")));
-        merged.put("providers", bundled.getJSONArray("providers"));
-        merged.put("models", feed.getJSONArray("models"));
+        merged.put("version", feed.optString("version", "synced"));
+        if (feedProviders != null && feedProviders.length() > 0) {
+            merged.put("providers", feedProviders);
+        } else {
+            String bundledRaw = readStream(appContext.getAssets().open("catalog.json"));
+            merged.put("providers", new JSONObject(bundledRaw).getJSONArray("providers"));
+        }
+        merged.put("models", feedModels);
 
         File synced = new File(appContext.getFilesDir(), "catalog_synced.json");
         try (FileOutputStream fos = new FileOutputStream(synced)) {

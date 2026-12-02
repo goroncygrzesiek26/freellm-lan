@@ -1,0 +1,334 @@
+{
+  "providers": [
+    {
+      "id": "aihorde",
+      "name": "AI Horde",
+      "baseUrl": "https://oai.aihorde.net/v1",
+      "keyless": true,
+      "keyUrl": ""
+    },
+    {
+      "id": "airforce",
+      "name": "Api.Airforce",
+      "baseUrl": "https://api.airforce/v1",
+      "keyless": true,
+      "keyUrl": ""
+    },
+    {
+      "id": "kilo",
+      "name": "Kilo Gateway",
+      "baseUrl": "https://api.kilo.ai/api/gateway/v1",
+      "keyless": true,
+      "keyUrl": ""
+    },
+    {
+      "id": "llm7",
+      "name": "LLM7.io",
+      "baseUrl": "https://api.llm7.io/v1",
+      "keyless": true,
+      "defaultKey": "unused",
+      "keyUrl": "https://dash.llm7.io/#/api-keys"
+    },
+    {
+      "id": "ovh",
+      "name": "OVH AI Endpoints",
+      "baseUrl": "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1",
+      "keyless": true,
+      "keyUrl": ""
+    },
+    {
+      "id": "pollinations",
+      "name": "Pollinations",
+      "baseUrl": "https://text.pollinations.ai/openai/v1",
+      "keyless": true,
+      "keyUrl": ""
+    },
+    {
+      "id": "aclide",
+      "name": "ACLIDE",
+      "baseUrl": "https://aclide.com/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "agnes",
+      "name": "Agnes AI",
+      "baseUrl": "https://apihub.agnes-ai.com/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "aion",
+      "name": "Aion Labs",
+      "baseUrl": "https://api.aionlabs.ai/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "radeon",
+      "name": "AMD Radeon Cloud",
+      "baseUrl": "https://developer.amd.com.cn/radeon/api/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "bazaarlink",
+      "name": "BazaarLink",
+      "baseUrl": "https://bazaarlink.ai/api/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "blaze",
+      "name": "BlazeAPI",
+      "baseUrl": "https://api.blazeapi.org/paid/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "blockrun",
+      "name": "BlockRun",
+      "baseUrl": "https://api.blockrun.ai/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "cerebras",
+      "name": "Cerebras",
+      "baseUrl": "https://api.cerebras.ai/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "clod",
+      "name": "CLōD",
+      "baseUrl": "https://api.clod.io/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "dreamprompting",
+      "name": "DreamPrompting",
+      "baseUrl": "https://dreamprompting.com/api/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "electronhub",
+      "name": "ElectronHub",
+      "baseUrl": "https://api.electronhub.ai/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "gizmo",
+      "name": "Gizmo",
+      "baseUrl": "https://api.gizmoplatforms.com/api/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "google",
+      "name": "Google AI Studio",
+      "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "keyless": false,
+      "keyUrl": "https://aistudio.google.com/apikey"
+    },
+    {
+      "id": "groq",
+      "name": "Groq",
+      "baseUrl": "https://api.groq.com/openai/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "huggingface",
+      "name": "HuggingFace Router",
+      "baseUrl": "https://router.huggingface.co/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "inferbase",
+      "name": "Inferbase",
+      "baseUrl": "https://api.inferbase.ai/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "jamai",
+      "name": "JamAI Base",
+      "baseUrl": "https://api.jamaibase.com/api/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "kenari",
+      "name": "Kenari",
+      "baseUrl": "https://kenari.id/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "kiosapi",
+      "name": "KiosAPI",
+      "baseUrl": "https://api.kiosapi.id/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "llmtr",
+      "name": "LLMTR",
+      "baseUrl": "https://llmtr.com/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "logfare",
+      "name": "Logfare",
+      "baseUrl": "https://logfare.ai/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "mistral",
+      "name": "Mistral",
+      "baseUrl": "https://api.mistral.ai/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "modelscope",
+      "name": "ModelScope",
+      "baseUrl": "https://api-inference.modelscope.cn/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "moondream",
+      "name": "Moondream",
+      "baseUrl": "https://api.moondream.ai/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "nabh",
+      "name": "nabh.cloud",
+      "baseUrl": "https://api.nabh.cloud/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "nvidia",
+      "name": "NVIDIA NIM",
+      "baseUrl": "https://integrate.api.nvidia.com/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "ollama",
+      "name": "Ollama Cloud",
+      "baseUrl": "https://ollama.com/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "openrouter",
+      "name": "OpenRouter",
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "plugsky",
+      "name": "Plugsky",
+      "baseUrl": "https://plugsky.com/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "requesty",
+      "name": "Requesty",
+      "baseUrl": "https://router.requesty.ai/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "router9",
+      "name": "Router9",
+      "baseUrl": "https://api.router9.com/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "routeway",
+      "name": "Routeway",
+      "baseUrl": "https://api.routeway.ai/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "sealion",
+      "name": "SEA-LION",
+      "baseUrl": "https://api.sea-lion.ai/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "septor",
+      "name": "Septor Labs",
+      "baseUrl": "https://api.septorlabs.com/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "simplellm",
+      "name": "SimpleLLM",
+      "baseUrl": "https://api.simplellm.eu/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "speechify",
+      "name": "Speechify",
+      "baseUrl": "https://api.speechify.ai/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "typhoon",
+      "name": "Typhoon",
+      "baseUrl": "https://api.opentyphoon.ai/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "unorouter",
+      "name": "UnoRouter",
+      "baseUrl": "https://api.unorouter.com/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "waterfall",
+      "name": "Waterfall",
+      "baseUrl": "https://api.getwaterfall.org/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "xkiro",
+      "name": "xKiro",
+      "baseUrl": "https://api.xkiro.com/v1",
+      "keyless": false,
+      "keyUrl": ""
+    },
+    {
+      "id": "zhipu",
+      "name": "Zhipu AI",
+      "baseUrl": "https://open.bigmodel.cn/api/paas/v4",
+      "keyless": false,
+      "keyUrl": ""
+    }
+  ]
+}
