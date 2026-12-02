@@ -470,6 +470,484 @@ public class ModelRouter {
         return oai;
     }
 
+    // ==================== OpenAI Responses API (/v1/responses) ====================
+
+    public JSONObject convertResponsesToOpenAi(JSONObject respReq) throws Exception {
+        JSONObject oai = new JSONObject();
+        oai.put("model", respReq.optString("model", "auto"));
+        if (respReq.has("max_output_tokens") && !respReq.isNull("max_output_tokens")) {
+            oai.put("max_tokens", respReq.optInt("max_output_tokens", 2048));
+        } else if (respReq.has("max_tokens") && !respReq.isNull("max_tokens")) {
+            oai.put("max_tokens", respReq.optInt("max_tokens", 2048));
+        }
+        if (respReq.has("temperature") && !respReq.isNull("temperature")) {
+            oai.put("temperature", respReq.optDouble("temperature", 1.0));
+        }
+        if (respReq.has("top_p") && !respReq.isNull("top_p")) {
+            oai.put("top_p", respReq.optDouble("top_p", 1.0));
+        }
+        oai.put("stream", respReq.optBoolean("stream", false));
+
+        JSONArray outMsgs = new JSONArray();
+        String instructions = respReq.optString("instructions", "").trim();
+        if (!instructions.isEmpty()) {
+            JSONObject sm = new JSONObject();
+            sm.put("role", "system");
+            sm.put("content", instructions);
+            outMsgs.put(sm);
+        }
+
+        Object input = respReq.opt("input");
+        if (input instanceof String) {
+            JSONObject um = new JSONObject();
+            um.put("role", "user");
+            um.put("content", (String) input);
+            outMsgs.put(um);
+        } else if (input instanceof JSONArray) {
+            JSONArray arr = (JSONArray) input;
+            for (int i = 0; i < arr.length(); i++) {
+                Object itemObj = arr.opt(i);
+                if (itemObj instanceof String) {
+                    JSONObject um = new JSONObject();
+                    um.put("role", "user");
+                    um.put("content", (String) itemObj);
+                    outMsgs.put(um);
+                    continue;
+                }
+                if (!(itemObj instanceof JSONObject)) continue;
+                JSONObject item = (JSONObject) itemObj;
+                String type = item.optString("type", "message");
+
+                if ("function_call".equals(type)) {
+                    String callId = item.optString("call_id", item.optString("id", "call_" + i));
+                    String name = item.optString("name", "");
+                    String args = item.optString("arguments", "{}");
+                    JSONObject tc = new JSONObject();
+                    tc.put("id", callId);
+                    tc.put("type", "function");
+                    JSONObject fn = new JSONObject();
+                    fn.put("name", name);
+                    fn.put("arguments", args);
+                    tc.put("function", fn);
+
+                    // Append to previous assistant message if it already has tool_calls
+                    if (outMsgs.length() > 0 && "assistant".equals(outMsgs.getJSONObject(outMsgs.length() - 1).optString("role"))) {
+                        JSONObject prev = outMsgs.getJSONObject(outMsgs.length() - 1);
+                        JSONArray tcs = prev.optJSONArray("tool_calls");
+                        if (tcs == null) {
+                            tcs = new JSONArray();
+                            prev.put("tool_calls", tcs);
+                        }
+                        tcs.put(tc);
+                    } else {
+                        JSONObject am = new JSONObject();
+                        am.put("role", "assistant");
+                        am.put("content", JSONObject.NULL);
+                        JSONArray tcs = new JSONArray();
+                        tcs.put(tc);
+                        am.put("tool_calls", tcs);
+                        outMsgs.put(am);
+                    }
+                } else if ("function_call_output".equals(type)) {
+                    JSONObject tm = new JSONObject();
+                    tm.put("role", "tool");
+                    tm.put("tool_call_id", item.optString("call_id", ""));
+                    Object outVal = item.opt("output");
+                    tm.put("content", outVal instanceof String ? (String) outVal : String.valueOf(outVal));
+                    outMsgs.put(tm);
+                } else if ("message".equals(type) || item.has("role")) {
+                    String role = item.optString("role", "user");
+                    if ("developer".equals(role)) role = "system";
+                    String txt = extractResponsesContent(item.opt("content"));
+                    JSONObject mm = new JSONObject();
+                    mm.put("role", role);
+                    mm.put("content", txt);
+                    outMsgs.put(mm);
+                }
+            }
+        }
+        oai.put("messages", outMsgs);
+
+        // Translate tools: Responses API {type:"function", name, description, parameters} -> Chat Completions
+        JSONArray inTools = respReq.optJSONArray("tools");
+        if (inTools != null && inTools.length() > 0) {
+            JSONArray outTools = new JSONArray();
+            for (int i = 0; i < inTools.length(); i++) {
+                JSONObject tl = inTools.optJSONObject(i);
+                if (tl == null) continue;
+                String ttype = tl.optString("type", "");
+                if ("function".equals(ttype)) {
+                    if (tl.has("function")) {
+                        outTools.put(tl);
+                    } else {
+                        JSONObject wrapped = new JSONObject();
+                        wrapped.put("type", "function");
+                        JSONObject fn = new JSONObject();
+                        fn.put("name", tl.optString("name", ""));
+                        if (tl.has("description")) fn.put("description", tl.optString("description", ""));
+                        if (tl.has("parameters")) fn.put("parameters", tl.opt("parameters"));
+                        wrapped.put("function", fn);
+                        outTools.put(wrapped);
+                    }
+                }
+            }
+            if (outTools.length() > 0) oai.put("tools", outTools);
+        }
+
+        if (respReq.has("tool_choice") && !respReq.isNull("tool_choice")) {
+            Object tc = respReq.opt("tool_choice");
+            if (tc instanceof String) {
+                oai.put("tool_choice", tc);
+            } else if (tc instanceof JSONObject) {
+                JSONObject tco = (JSONObject) tc;
+                if ("function".equals(tco.optString("type")) && tco.has("name")) {
+                    JSONObject mapped = new JSONObject();
+                    mapped.put("type", "function");
+                    JSONObject fn = new JSONObject();
+                    fn.put("name", tco.optString("name"));
+                    mapped.put("function", fn);
+                    oai.put("tool_choice", mapped);
+                }
+            }
+        }
+        return oai;
+    }
+
+    private String extractResponsesContent(Object content) {
+        if (content == null) return "";
+        if (content instanceof String) return (String) content;
+        if (content instanceof JSONArray) {
+            JSONArray arr = (JSONArray) content;
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < arr.length(); i++) {
+                Object el = arr.opt(i);
+                if (el instanceof String) {
+                    if (sb.length() > 0) sb.append("\n");
+                    sb.append((String) el);
+                } else if (el instanceof JSONObject) {
+                    JSONObject blk = (JSONObject) el;
+                    String t = blk.optString("type", "");
+                    if ("input_text".equals(t) || "output_text".equals(t) || "text".equals(t) || blk.has("text")) {
+                        if (sb.length() > 0) sb.append("\n");
+                        sb.append(blk.optString("text", ""));
+                    }
+                }
+            }
+            return sb.toString();
+        }
+        return content.toString();
+    }
+
+    public JSONObject convertOpenAiToResponses(String oaiBody, String resolvedModel) throws Exception {
+        JSONObject oai = new JSONObject(oaiBody);
+        long nowSec = System.currentTimeMillis() / 1000L;
+        String respId = "resp_" + System.currentTimeMillis();
+        String modelName = resolvedModel != null ? resolvedModel : oai.optString("model", "auto");
+
+        JSONArray output = new JSONArray();
+        StringBuilder fullText = new StringBuilder();
+        JSONArray choices = oai.optJSONArray("choices");
+        if (choices != null && choices.length() > 0) {
+            JSONObject msg = choices.getJSONObject(0).optJSONObject("message");
+            if (msg != null) {
+                String text = msg.isNull("content") ? "" : msg.optString("content", "");
+                if (!text.isEmpty() || !msg.has("tool_calls")) {
+                    fullText.append(text);
+                    JSONObject msgItem = new JSONObject();
+                    msgItem.put("id", "msg_" + System.currentTimeMillis());
+                    msgItem.put("type", "message");
+                    msgItem.put("status", "completed");
+                    msgItem.put("role", "assistant");
+                    JSONArray contentArr = new JSONArray();
+                    JSONObject part = new JSONObject();
+                    part.put("type", "output_text");
+                    part.put("text", text);
+                    part.put("annotations", new JSONArray());
+                    contentArr.put(part);
+                    msgItem.put("content", contentArr);
+                    output.put(msgItem);
+                }
+                JSONArray tcs = msg.optJSONArray("tool_calls");
+                if (tcs != null) {
+                    for (int i = 0; i < tcs.length(); i++) {
+                        JSONObject tc = tcs.optJSONObject(i);
+                        if (tc == null) continue;
+                        JSONObject fn = tc.optJSONObject("function");
+                        JSONObject fcItem = new JSONObject();
+                        fcItem.put("id", "fc_" + System.currentTimeMillis() + "_" + i);
+                        fcItem.put("type", "function_call");
+                        fcItem.put("status", "completed");
+                        fcItem.put("call_id", tc.optString("id", "call_" + i));
+                        fcItem.put("name", fn != null ? fn.optString("name", "") : "");
+                        fcItem.put("arguments", fn != null ? fn.optString("arguments", "{}") : "{}");
+                        output.put(fcItem);
+                    }
+                }
+            }
+        }
+
+        JSONObject usage = oai.optJSONObject("usage");
+        int inTok = usage != null ? usage.optInt("prompt_tokens", 0) : 0;
+        int outTok = usage != null ? usage.optInt("completion_tokens", 0) : 0;
+        JSONObject u = new JSONObject();
+        u.put("input_tokens", inTok);
+        u.put("output_tokens", outTok);
+        u.put("total_tokens", inTok + outTok);
+
+        JSONObject resp = new JSONObject();
+        resp.put("id", respId);
+        resp.put("object", "response");
+        resp.put("created_at", nowSec);
+        resp.put("status", "completed");
+        resp.put("error", JSONObject.NULL);
+        resp.put("model", modelName);
+        resp.put("output", output);
+        resp.put("output_text", fullText.toString());
+        resp.put("usage", u);
+        return resp;
+    }
+
+    public boolean executeResponsesStream(JSONObject respReq, OutputStream clientOut) {
+        try {
+            JSONObject oaiReq = convertResponsesToOpenAi(respReq);
+            String reqModel = oaiReq.optString("model", "auto");
+            List<Candidate> candidates = selectCandidates(reqModel);
+            if (candidates.isEmpty()) return false;
+
+            int maxTries = 8;
+            int tries = 0;
+            java.util.Set<String> failedProviders = new java.util.HashSet<>();
+            for (int i = 0; i < candidates.size() && tries < maxTries; i++) {
+                Candidate c = candidates.get(i);
+                if (failedProviders.contains(c.provider.id)) continue;
+
+                java.util.Set<String> triedKeys = new java.util.HashSet<>();
+                int keyBudget = Math.max(1, store.getApiKeys(c.provider.id).size());
+                int lastCode = 0;
+                for (int kAttempt = 0; kAttempt < keyBudget && tries < maxTries; kAttempt++) {
+                    String apiKey = store.pickNextKey(c.provider.id, triedKeys);
+                    if (apiKey == null) break;
+                    if (!apiKey.isEmpty()) triedKeys.add(apiKey);
+                    tries++;
+                    long t0 = System.currentTimeMillis();
+                    try {
+                        JSONObject payload = new JSONObject(oaiReq.toString());
+                        payload.put("model", c.model.modelId);
+                        payload.put("stream", true);
+
+                        HttpURLConnection conn = openUpstream(c.provider, "/chat/completions", apiKey);
+                        try (OutputStream os = conn.getOutputStream()) {
+                            os.write(payload.toString().getBytes(StandardCharsets.UTF_8));
+                        }
+                        int code = conn.getResponseCode();
+                        lastCode = code;
+                        if (code >= 200 && code < 300) {
+                            writeSseHeaders(clientOut, c.model.fullId());
+                            long nowSec = System.currentTimeMillis() / 1000L;
+                            String respId = "resp_" + System.currentTimeMillis();
+                            String msgId = "msg_" + System.currentTimeMillis();
+                            String modelName = c.model.fullId();
+
+                            JSONObject baseResp = new JSONObject();
+                            baseResp.put("id", respId);
+                            baseResp.put("object", "response");
+                            baseResp.put("created_at", nowSec);
+                            baseResp.put("status", "in_progress");
+                            baseResp.put("error", JSONObject.NULL);
+                            baseResp.put("model", modelName);
+                            baseResp.put("output", new JSONArray());
+
+                            sendSseEvent(clientOut, "response.created", new JSONObject().put("type", "response.created").put("response", baseResp));
+                            sendSseEvent(clientOut, "response.in_progress", new JSONObject().put("type", "response.in_progress").put("response", baseResp));
+
+                            boolean textStarted = false;
+                            int nextOutputIndex = 0;
+                            int textOutputIndex = 0;
+                            StringBuilder fullText = new StringBuilder();
+
+                            // Track streamed tool calls by delta index
+                            java.util.Map<Integer, String> tcItemIds = new java.util.LinkedHashMap<>();
+                            java.util.Map<Integer, Integer> tcOutIdx = new java.util.LinkedHashMap<>();
+                            java.util.Map<Integer, String> tcCallIds = new java.util.LinkedHashMap<>();
+                            java.util.Map<Integer, String> tcNames = new java.util.LinkedHashMap<>();
+                            java.util.Map<Integer, StringBuilder> tcArgs = new java.util.LinkedHashMap<>();
+
+                            BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
+                            String line;
+                            while ((line = br.readLine()) != null) {
+                                if (!line.startsWith("data:")) continue;
+                                String d = line.substring(5).trim();
+                                if (d.isEmpty() || "[DONE]".equals(d)) break;
+                                try {
+                                    JSONObject chunk = new JSONObject(d);
+                                    JSONArray chs = chunk.optJSONArray("choices");
+                                    if (chs == null || chs.length() == 0) continue;
+                                    JSONObject delta = chs.getJSONObject(0).optJSONObject("delta");
+                                    if (delta == null) continue;
+
+                                    if (delta.has("content") && !delta.isNull("content")) {
+                                        String txt = delta.optString("content", "");
+                                        if (!txt.isEmpty()) {
+                                            if (!textStarted) {
+                                                textStarted = true;
+                                                textOutputIndex = nextOutputIndex++;
+                                                JSONObject msgItem = new JSONObject()
+                                                        .put("id", msgId).put("type", "message")
+                                                        .put("status", "in_progress").put("role", "assistant")
+                                                        .put("content", new JSONArray());
+                                                sendSseEvent(clientOut, "response.output_item.added", new JSONObject()
+                                                        .put("type", "response.output_item.added")
+                                                        .put("output_index", textOutputIndex)
+                                                        .put("item", msgItem));
+                                                JSONObject part = new JSONObject()
+                                                        .put("type", "output_text").put("text", "").put("annotations", new JSONArray());
+                                                sendSseEvent(clientOut, "response.content_part.added", new JSONObject()
+                                                        .put("type", "response.content_part.added")
+                                                        .put("item_id", msgId).put("output_index", textOutputIndex)
+                                                        .put("content_index", 0).put("part", part));
+                                            }
+                                            fullText.append(txt);
+                                            sendSseEvent(clientOut, "response.output_text.delta", new JSONObject()
+                                                    .put("type", "response.output_text.delta")
+                                                    .put("item_id", msgId).put("output_index", textOutputIndex)
+                                                    .put("content_index", 0).put("delta", txt));
+                                        }
+                                    }
+
+                                    JSONArray tcs = delta.optJSONArray("tool_calls");
+                                    if (tcs != null) {
+                                        for (int ti = 0; ti < tcs.length(); ti++) {
+                                            JSONObject tc = tcs.optJSONObject(ti);
+                                            if (tc == null) continue;
+                                            int idx = tc.optInt("index", ti);
+                                            JSONObject fn = tc.optJSONObject("function");
+                                            if (!tcItemIds.containsKey(idx)) {
+                                                String itemId = "fc_" + System.currentTimeMillis() + "_" + idx;
+                                                String callId = tc.optString("id", "call_" + idx);
+                                                String fname = fn != null ? fn.optString("name", "") : "";
+                                                int outIdx = nextOutputIndex++;
+                                                tcItemIds.put(idx, itemId);
+                                                tcOutIdx.put(idx, outIdx);
+                                                tcCallIds.put(idx, callId);
+                                                tcNames.put(idx, fname);
+                                                tcArgs.put(idx, new StringBuilder());
+                                                JSONObject fcItem = new JSONObject()
+                                                        .put("id", itemId).put("type", "function_call")
+                                                        .put("status", "in_progress").put("call_id", callId)
+                                                        .put("name", fname).put("arguments", "");
+                                                sendSseEvent(clientOut, "response.output_item.added", new JSONObject()
+                                                        .put("type", "response.output_item.added")
+                                                        .put("output_index", outIdx).put("item", fcItem));
+                                            } else if (fn != null && !fn.optString("name", "").isEmpty() && tcNames.get(idx).isEmpty()) {
+                                                tcNames.put(idx, fn.optString("name", ""));
+                                            }
+                                            if (fn != null && fn.has("arguments") && !fn.isNull("arguments")) {
+                                                String argDelta = fn.optString("arguments", "");
+                                                if (!argDelta.isEmpty()) {
+                                                    tcArgs.get(idx).append(argDelta);
+                                                    sendSseEvent(clientOut, "response.function_call_arguments.delta", new JSONObject()
+                                                            .put("type", "response.function_call_arguments.delta")
+                                                            .put("item_id", tcItemIds.get(idx))
+                                                            .put("output_index", tcOutIdx.get(idx))
+                                                            .put("delta", argDelta));
+                                                }
+                                            }
+                                        }
+                                    }
+                                } catch (Exception ignored) {}
+                            }
+                            br.close();
+
+                            JSONArray finalOutput = new JSONArray();
+                            if (textStarted) {
+                                String ft = fullText.toString();
+                                sendSseEvent(clientOut, "response.output_text.done", new JSONObject()
+                                        .put("type", "response.output_text.done")
+                                        .put("item_id", msgId).put("output_index", textOutputIndex)
+                                        .put("content_index", 0).put("text", ft));
+                                JSONObject donePart = new JSONObject()
+                                        .put("type", "output_text").put("text", ft).put("annotations", new JSONArray());
+                                sendSseEvent(clientOut, "response.content_part.done", new JSONObject()
+                                        .put("type", "response.content_part.done")
+                                        .put("item_id", msgId).put("output_index", textOutputIndex)
+                                        .put("content_index", 0).put("part", donePart));
+                                JSONObject doneMsg = new JSONObject()
+                                        .put("id", msgId).put("type", "message")
+                                        .put("status", "completed").put("role", "assistant")
+                                        .put("content", new JSONArray().put(donePart));
+                                sendSseEvent(clientOut, "response.output_item.done", new JSONObject()
+                                        .put("type", "response.output_item.done")
+                                        .put("output_index", textOutputIndex).put("item", doneMsg));
+                                finalOutput.put(doneMsg);
+                            }
+
+                            for (Integer idx : tcItemIds.keySet()) {
+                                String itemId = tcItemIds.get(idx);
+                                int outIdx = tcOutIdx.get(idx);
+                                String argsStr = tcArgs.get(idx).toString();
+                                sendSseEvent(clientOut, "response.function_call_arguments.done", new JSONObject()
+                                        .put("type", "response.function_call_arguments.done")
+                                        .put("item_id", itemId).put("output_index", outIdx)
+                                        .put("arguments", argsStr));
+                                JSONObject doneFc = new JSONObject()
+                                        .put("id", itemId).put("type", "function_call")
+                                        .put("status", "completed").put("call_id", tcCallIds.get(idx))
+                                        .put("name", tcNames.get(idx)).put("arguments", argsStr);
+                                sendSseEvent(clientOut, "response.output_item.done", new JSONObject()
+                                        .put("type", "response.output_item.done")
+                                        .put("output_index", outIdx).put("item", doneFc));
+                                finalOutput.put(doneFc);
+                            }
+
+                            JSONObject completedResp = new JSONObject();
+                            completedResp.put("id", respId);
+                            completedResp.put("object", "response");
+                            completedResp.put("created_at", nowSec);
+                            completedResp.put("status", "completed");
+                            completedResp.put("error", JSONObject.NULL);
+                            completedResp.put("model", modelName);
+                            completedResp.put("output", finalOutput);
+                            completedResp.put("output_text", fullText.toString());
+                            completedResp.put("usage", new JSONObject().put("input_tokens", 0).put("output_tokens", 0).put("total_tokens", 0));
+
+                            sendSseEvent(clientOut, "response.completed", new JSONObject()
+                                    .put("type", "response.completed").put("response", completedResp));
+
+                            long dt = System.currentTimeMillis() - t0;
+                            store.recordKeySuccess(c.provider.id, apiKey);
+                            store.recordSuccess(c.model.fullId(), dt);
+                            store.addLog("/v1/responses", reqModel, c.model.fullId(), 200, dt, "");
+                            return true;
+                        } else {
+                            InputStream es = conn.getErrorStream();
+                            String errBody = es != null ? RouterStore.readStream(es) : "";
+                            store.recordKeyFailure(c.provider.id, apiKey, code);
+                            if (code == 429 || code == 401 || code == 403) continue;
+                            store.recordFailure(c.model.fullId(), code, "HTTP " + code + ": " + truncate(errBody, 140));
+                            if (code >= 500) failedProviders.add(c.provider.id);
+                            break;
+                        }
+                    } catch (Exception e) {
+                        store.recordFailure(c.model.fullId(), 0, e.getMessage());
+                        failedProviders.add(c.provider.id);
+                        break;
+                    }
+                }
+                if (!failedProviders.contains(c.provider.id) && (lastCode == 429 || lastCode == 401 || lastCode == 403)) {
+                    store.recordFailure(c.model.fullId(), lastCode, "HTTP " + lastCode);
+                    failedProviders.add(c.provider.id);
+                }
+            }
+        } catch (Exception ignored) {}
+        return false;
+    }
+
+    private static void sendSseEvent(OutputStream os, String event, JSONObject data) throws Exception {
+        String msg = "event: " + event + "\ndata: " + data.toString() + "\n\n";
+        os.write(msg.getBytes(StandardCharsets.UTF_8));
+        os.flush();
+    }
+
     public JSONObject testProviderKey(String platform) {
         JSONObject out = new JSONObject();
         try {

@@ -8,6 +8,7 @@ Provider and model catalog metadata is derived from [tashfeenahmed/freellmapi](h
 
 - **OpenAI & Anthropic API endpoints** on your local Wi-Fi (`0.0.0.0:8787`):
   - `POST /v1/chat/completions` (non-streaming & SSE `text/event-stream`)
+  - `POST /v1/responses` (OpenAI Responses API for Codex CLI & modern OpenAI SDKs — non-streaming, SSE, & tool calls)
   - `POST /v1/messages` (Anthropic Messages API with live OpenAI↔Anthropic translation & SSE)
   - `GET /v1/models`
   - `GET /api/ping`

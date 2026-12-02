@@ -123,7 +123,7 @@ public class LanHttpServer {
                 JSONObject pong = new JSONObject();
                 pong.put("ok", true);
                 pong.put("service", "FreeLLM LAN");
-                pong.put("version", "1.1.0");
+                pong.put("version", "1.2.0");
                 pong.put("modelsReady", store.buildStateJson().optInt("readyModelCount", 0));
                 sendJson(out, 200, pong.toString());
                 return;
@@ -161,6 +161,12 @@ public class LanHttpServer {
 
                 if ("POST".equals(method) && "/v1/chat/completions".equals(path)) {
                     handleOpenAiChat(bodyStr, out);
+                    notifyHandled();
+                    return;
+                }
+
+                if ("POST".equals(method) && "/v1/responses".equals(path)) {
+                    handleOpenAiResponses(bodyStr, out);
                     notifyHandled();
                     return;
                 }
@@ -325,6 +331,37 @@ public class LanHttpServer {
         ModelRouter.UpstreamResult r = router.executeOpenAiNonStream(req, "/v1/chat/completions");
         if (r.status >= 200 && r.status < 300 && r.body != null) {
             sendJsonWithHeader(out, r.status, r.body, "X-FreeLLM-Model", r.resolvedModel);
+        } else {
+            JSONObject err = new JSONObject();
+            JSONObject inner = new JSONObject();
+            inner.put("message", r.error != null ? r.error : "Upstream failed");
+            inner.put("type", "upstream_error");
+            err.put("error", inner);
+            sendJson(out, r.status > 0 ? r.status : 502, err.toString());
+        }
+    }
+
+    private void handleOpenAiResponses(String bodyStr, OutputStream out) throws Exception {
+        JSONObject req;
+        try {
+            req = new JSONObject(bodyStr);
+        } catch (Exception e) {
+            sendJson(out, 400, "{\"error\":{\"message\":\"Invalid JSON body\",\"type\":\"invalid_request_error\"}}");
+            return;
+        }
+        boolean stream = req.optBoolean("stream", false);
+        if (stream) {
+            boolean ok = router.executeResponsesStream(req, out);
+            if (!ok) {
+                sendJson(out, 502, "{\"error\":{\"message\":\"All upstream streaming candidates failed\",\"type\":\"upstream_error\"}}");
+            }
+            return;
+        }
+        JSONObject oaiReq = router.convertResponsesToOpenAi(req);
+        ModelRouter.UpstreamResult r = router.executeOpenAiNonStream(oaiReq, "/v1/responses");
+        if (r.status >= 200 && r.status < 300 && r.body != null) {
+            JSONObject respJson = router.convertOpenAiToResponses(r.body, r.resolvedModel);
+            sendJsonWithHeader(out, 200, respJson.toString(), "X-FreeLLM-Model", r.resolvedModel);
         } else {
             JSONObject err = new JSONObject();
             JSONObject inner = new JSONObject();
