@@ -270,6 +270,33 @@ def discover_openrouter(meta_map):
     return out
 
 
+def discover_xkiro(meta_map):
+    raw = fetch_json("https://api.xkiro.com/v1/models")
+    out = []
+    for m in raw.get("data", []):
+        mid = m.get("id", "")
+        if not mid or ":free" not in mid:
+            continue
+        if not is_chat_model(mid, m.get("name") or ""):
+            continue
+        ex = meta_map.get(("xkiro", mid))
+        ir, sr = infer_rank(mid, ex)
+        ctx = m.get("context_length") or (ex.get("contextWindow", 262144) if ex else 262144)
+        out.append({
+            "platform": "xkiro",
+            "modelId": mid,
+            "displayName": clean_display_name(mid, m.get("name"), "xKiro Free"),
+            "intelligenceRank": ir,
+            "speedRank": sr,
+            "sizeLabel": ex.get("sizeLabel", "Free") if ex else "Free",
+            "contextWindow": int(ctx) if ctx else 262144,
+            "quotaLabel": "xKiro free tier",
+            "supportsTools": True,
+            "supportsVision": "vl" in mid.lower() or "omni" in mid.lower(),
+        })
+    return out
+
+
 LIVE_DISCOVERERS = {
     "kilo": discover_kilo,
     "ovh": discover_ovh,
@@ -278,6 +305,7 @@ LIVE_DISCOVERERS = {
     "airforce": discover_airforce,
     "pollinations": discover_pollinations,
     "openrouter": discover_openrouter,
+    "xkiro": discover_xkiro,
 }
 
 
