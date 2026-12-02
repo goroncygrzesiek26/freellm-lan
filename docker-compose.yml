@@ -1,0 +1,18 @@
+services:
+  freellm-lan:
+    build: .
+    container_name: freellm-lan
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    environment:
+      - PORT=8787
+      - DATA_DIR=/data
+      # Set a strong password to protect the web dashboard on a public VPS:
+      # - ADMIN_PASSWORD=change-me-strong-password
+      # Optional: pin your own API key instead of auto-generated fla_lan_...
+      # - UNIFIED_KEY=fla_lan_your_custom_key
+      # Optional: public reverse-proxy URL shown in the dashboard
+      # - PUBLIC_URL=https://llm.yourdomain.com
+    volumes:
+      - ./data:/data

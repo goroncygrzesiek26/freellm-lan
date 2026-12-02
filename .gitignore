@@ -5,3 +5,7 @@ build/
 *.idsig
 .DS_Store
 *.swp
+
+data/
+__pycache__/
+*.pyc

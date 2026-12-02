@@ -40,6 +40,26 @@ ANDROID_JAR=/path/to/android.jar ./build.sh
 
 The signed APK is output to `build/FreeLLM-LAN-<versionName>-signed.apk` (read from `AndroidManifest.xml`).
 
+## VPS / Docker Server Edition
+
+Run the exact same router, catalog, multi-key pool, and web dashboard 24/7 on any Linux VPS or homelab — **zero Python dependencies** (`python3` stdlib only):
+
+### Option 1: Docker Compose
+```bash
+git clone https://github.com/goroncygrzesiek26/freellm-lan.git
+cd freellm-lan
+# Optional: set ADMIN_PASSWORD in docker-compose.yml before exposing publicly
+docker compose up -d
+```
+
+### Option 2: Plain Python 3 (Ubuntu / Debian / Alpine)
+```bash
+ADMIN_PASSWORD="your-dashboard-password" PORT=8787 python3 server/freellm_server.py
+```
+
+- Dashboard: `http://<your-vps-ip>:8787/` (import your Android app's JSON key export in **Keys → Import**!)
+- OpenAI / Codex / Claude Code base URL: `http://<your-vps-ip>:8787/v1`
+
 ## License
 
 MIT License — see [LICENSE](LICENSE).
