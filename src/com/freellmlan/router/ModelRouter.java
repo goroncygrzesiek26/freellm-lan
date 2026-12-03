@@ -43,7 +43,17 @@ public class ModelRouter {
         this.store = store;
     }
 
+    private static boolean hasTools(JSONObject reqBody) {
+        if (reqBody == null) return false;
+        JSONArray tools = reqBody.optJSONArray("tools");
+        return tools != null && tools.length() > 0;
+    }
+
     public List<Candidate> selectCandidates(String requestedModel) {
+        return selectCandidates(requestedModel, false);
+    }
+
+    public List<Candidate> selectCandidates(String requestedModel, boolean needsTools) {
         String req = (requestedModel == null || requestedModel.trim().isEmpty()) ? "auto" : requestedModel.trim();
         if ("auto".equalsIgnoreCase(req) && !"auto".equalsIgnoreCase(store.getPinnedModel())) {
             req = store.getPinnedModel();
@@ -105,8 +115,10 @@ public class ModelRouter {
             if (lower.contains("tts") || lower.contains("whisper") || lower.contains("embed")) continue;
             RouterStore.ModelMetrics mm = store.getMetrics(m.fullId());
             double sc = scoreModel(m, mode, now);
-            // Slight boost for providers where user explicitly configured a key over anonymous keyless
-            if (!store.getApiKey(p.id).isEmpty()) sc += 0.08;
+            // Prioritize providers with user-configured keys or custom endpoints over anonymous keyless pools
+            boolean hasUserKey = !store.getApiKey(p.id).isEmpty() || p.custom;
+            if (hasUserKey) sc += needsTools ? 0.60 : 0.35;
+            if (needsTools && !m.supportsTools) sc -= 0.50;
             if (mm.cooldownUntilMs > now) {
                 cooledDown.add(new Candidate(p, m, sc));
             } else {
@@ -148,7 +160,7 @@ public class ModelRouter {
 
     public UpstreamResult executeOpenAiNonStream(JSONObject reqBody, String endpointTag) {
         String reqModel = reqBody.optString("model", "auto");
-        List<Candidate> candidates = selectCandidates(reqModel);
+        List<Candidate> candidates = selectCandidates(reqModel, hasTools(reqBody));
         UpstreamResult res = new UpstreamResult();
         if (candidates.isEmpty()) {
             res.status = 503;
@@ -157,7 +169,7 @@ public class ModelRouter {
             return res;
         }
 
-        int maxTries = 8;
+        int maxTries = 12;
         int tries = 0;
         java.util.Set<String> failedProviders = new java.util.HashSet<>();
         String lastErr = "All upstream candidates failed";
@@ -235,12 +247,16 @@ public class ModelRouter {
 
     public boolean executeOpenAiStream(JSONObject reqBody, OutputStream clientOut, String endpointTag) {
         String reqModel = reqBody.optString("model", "auto");
-        List<Candidate> candidates = selectCandidates(reqModel);
+        List<Candidate> candidates = selectCandidates(reqModel, hasTools(reqBody));
         if (candidates.isEmpty()) return false;
 
-        int maxTries = 8;
+        int maxTries = 12;
         int tries = 0;
         java.util.Set<String> failedProviders = new java.util.HashSet<>();
+        long totalStart = System.currentTimeMillis();
+        int lastStatus = 502;
+        String lastErr = "All streaming candidates failed";
+
         for (int i = 0; i < candidates.size() && tries < maxTries; i++) {
             Candidate c = candidates.get(i);
             if (failedProviders.contains(c.provider.id)) continue;
@@ -283,24 +299,29 @@ public class ModelRouter {
                     } else {
                         InputStream es = conn.getErrorStream();
                         String errBody = es != null ? RouterStore.readStream(es) : "";
+                        lastStatus = code;
+                        lastErr = c.model.fullId() + " HTTP " + code + ": " + truncate(errBody, 140);
                         store.recordKeyFailure(c.provider.id, apiKey, code);
                         if (code == 429 || code == 401 || code == 403) continue;
-                        store.recordFailure(c.model.fullId(), code, "HTTP " + code + ": " + truncate(errBody, 140));
+                        store.recordFailure(c.model.fullId(), code, lastErr);
                         if (code >= 500) failedProviders.add(c.provider.id);
                         break;
                     }
                 } catch (Exception e) {
-                    store.recordFailure(c.model.fullId(), 0, e.getMessage());
+                    lastStatus = 502;
+                    lastErr = c.model.fullId() + " error: " + e.getMessage();
+                    store.recordFailure(c.model.fullId(), 0, lastErr);
                     failedProviders.add(c.provider.id);
                     break;
                 }
             }
             if (lastCode == 429 || lastCode == 401 || lastCode == 403) {
-                store.recordFailure(c.model.fullId(), lastCode, "All keys failed HTTP " + lastCode);
+                store.recordFailure(c.model.fullId(), lastCode, lastErr);
                 failedProviders.add(c.provider.id);
             }
         }
-        store.addLog(endpointTag, reqModel, "stream-failed", 502, 0, "All streaming candidates failed");
+        long totalDt = System.currentTimeMillis() - totalStart;
+        store.addLog(endpointTag, reqModel, "stream-failed", lastStatus, totalDt, lastErr);
         return false;
     }
 
@@ -512,10 +533,10 @@ public class ModelRouter {
         try {
             JSONObject oaiReq = convertAnthropicToOpenAi(anthReq, true);
             String reqModel = oaiReq.optString("model", "auto");
-            List<Candidate> candidates = selectCandidates(reqModel);
+            List<Candidate> candidates = selectCandidates(reqModel, hasTools(oaiReq));
             if (candidates.isEmpty()) return false;
 
-            int maxTries = 8;
+            int maxTries = 12;
             int tries = 0;
             java.util.Set<String> failedProviders = new java.util.HashSet<>();
             for (int i = 0; i < candidates.size() && tries < maxTries; i++) {
@@ -914,10 +935,10 @@ public class ModelRouter {
         try {
             JSONObject oaiReq = convertResponsesToOpenAi(respReq);
             String reqModel = oaiReq.optString("model", "auto");
-            List<Candidate> candidates = selectCandidates(reqModel);
+            List<Candidate> candidates = selectCandidates(reqModel, hasTools(oaiReq));
             if (candidates.isEmpty()) return false;
 
-            int maxTries = 8;
+            int maxTries = 12;
             int tries = 0;
             java.util.Set<String> failedProviders = new java.util.HashSet<>();
             for (int i = 0; i < candidates.size() && tries < maxTries; i++) {

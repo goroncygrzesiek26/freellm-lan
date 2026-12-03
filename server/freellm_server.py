@@ -528,7 +528,7 @@ class ModelRouter:
             return 0.70 * rel + 0.15 * speed + 0.15 * intel
         return 0.55 * intel + 0.35 * rel + 0.10 * speed
 
-    def select_candidates(self, req_model):
+    def select_candidates(self, req_model, needs_tools=False):
         req = (req_model or "auto").strip() or "auto"
         pinned = self.store.config.get("pinnedModel", "auto")
         if req.lower() == "auto" and pinned.lower() != "auto":
@@ -563,8 +563,11 @@ class ModelRouter:
                 continue
             fid = f"{m['platform']}:{m['modelId']}"
             sc = self._score(m, mode, now)
-            if self.store.get_keys(p["id"]):
-                sc += 0.08
+            has_user_key = bool(self.store.get_keys(p["id"])) or bool(p.get("custom") or p.get("isCustom"))
+            if has_user_key:
+                sc += 0.60 if needs_tools else 0.35
+            if needs_tools and not m.get("supportsTools", True):
+                sc -= 0.50
             if self.store.get_metrics(fid)["cooldownUntil"] > now:
                 cooled.append((p, m, sc))
             else:
@@ -589,13 +592,14 @@ class ModelRouter:
 
     def execute_non_stream(self, req_body, endpoint_tag):
         req_model = req_body.get("model", "auto")
-        cands = self.select_candidates(req_model)
+        needs_tools = bool(req_body.get("tools"))
+        cands = self.select_candidates(req_model, needs_tools=needs_tools)
         if not cands:
             err = "No ready models available."
             self.store.add_log(endpoint_tag, req_model, "-", 503, 0, err)
             return 503, None, None, err, 0
 
-        tries, max_tries = 0, 8
+        tries, max_tries = 0, 12
         failed_provs = set()
         last_status, last_err = 502, "All upstream candidates failed"
         t_total = time.time()
@@ -657,11 +661,14 @@ class ModelRouter:
 
     def _stream_failover(self, oai_req, endpoint_tag, on_stream_open):
         req_model = oai_req.get("model", "auto")
-        cands = self.select_candidates(req_model)
+        needs_tools = bool(oai_req.get("tools"))
+        cands = self.select_candidates(req_model, needs_tools=needs_tools)
         if not cands:
             return False
-        tries, max_tries = 0, 8
+        tries, max_tries = 0, 12
         failed_provs = set()
+        t_total = time.time()
+        last_status, last_err = 502, "All streaming candidates failed"
         for p, m, _ in cands:
             if tries >= max_tries:
                 break
@@ -698,20 +705,26 @@ class ModelRouter:
                 except urllib.error.HTTPError as e:
                     last_code = e.code
                     ebody = e.read().decode("utf-8", errors="replace")
+                    last_status = last_code
+                    last_err = f"{fid} HTTP {last_code}: {truncate(ebody)}"
                     self.store.record_key_failure(p["id"], api_key, last_code)
                     if last_code in (429, 401, 403):
                         continue
-                    self.store.record_failure(fid, last_code, f"HTTP {last_code}: {truncate(ebody)}")
+                    self.store.record_failure(fid, last_code, last_err)
                     if last_code >= 500:
                         failed_provs.add(p["id"])
                     break
                 except Exception as e:
-                    self.store.record_failure(fid, 0, str(e))
+                    last_status = 502
+                    last_err = f"{fid} error: {e}"
+                    self.store.record_failure(fid, 0, last_err)
                     failed_provs.add(p["id"])
                     break
             if p["id"] not in failed_provs and last_code in (429, 401, 403):
-                self.store.record_failure(fid, last_code, f"HTTP {last_code}")
+                self.store.record_failure(fid, last_code, last_err)
                 failed_provs.add(p["id"])
+        dt_tot = int((time.time() - t_total) * 1000)
+        self.store.add_log(endpoint_tag, req_model, "stream-failed", last_status, dt_tot, last_err)
         return False
 
     # -------- Translators: Responses API (/v1/responses) & Anthropic (/v1/messages) --------
