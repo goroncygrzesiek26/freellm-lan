@@ -335,15 +335,28 @@ class ThreadedServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     allow_reuse_address = True
 
 
-TOOL_CALL_RE = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.DOTALL)
+TOOL_CALL_BLOCK_RE = re.compile(r"<tool_call>(.*?)(?:</tool_call>|$)", re.DOTALL | re.IGNORECASE)
+DSML_ARTIFACT_RE = re.compile(r"</?\s*\|\s*DSML\s*\|[^>]*>", re.IGNORECASE)
 
 
 def extract_tool_calls(full_text):
-    """Parse <tool_call>{...}</tool_call> blocks into OpenAI tool_calls list + remaining clean text."""
+    """Parse <tool_call>{...}</tool_call> blocks into OpenAI tool_calls list + remaining clean text.
+    Tolerates trailing model artifacts (e.g. DeepSeek DSML tags) inside or around <tool_call> blocks.
+    """
+    text = full_text or ""
     calls = []
-    for idx, m in enumerate(TOOL_CALL_RE.finditer(full_text or "")):
+    decoder = json.JSONDecoder()
+    spans_to_remove = []
+
+    for idx, m in enumerate(TOOL_CALL_BLOCK_RE.finditer(text)):
+        inner = m.group(1)
+        brace_pos = inner.find("{")
+        if brace_pos < 0:
+            continue
         try:
-            obj = json.loads(m.group(1))
+            obj, _ = decoder.raw_decode(inner, brace_pos)
+            if not isinstance(obj, dict):
+                continue
             name = str(obj.get("name") or "").strip()
             if not name:
                 continue
@@ -354,9 +367,22 @@ def extract_tool_calls(full_text):
                 "type": "function",
                 "function": {"name": name, "arguments": args_str},
             })
+            spans_to_remove.append((m.start(), m.end()))
         except Exception:
             continue
-    clean_text = TOOL_CALL_RE.sub("", full_text or "").strip()
+
+    if spans_to_remove:
+        parts = []
+        last = 0
+        for s, e in spans_to_remove:
+            parts.append(text[last:s])
+            last = e
+        parts.append(text[last:])
+        clean_text = "".join(parts)
+    else:
+        clean_text = text
+
+    clean_text = DSML_ARTIFACT_RE.sub("", clean_text).strip()
     return clean_text, calls
 
 
