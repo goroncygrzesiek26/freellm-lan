@@ -220,6 +220,28 @@ class LibreChatClient:
             )
             try:
                 resp = urllib.request.urlopen(req, timeout=90)
+                ctype = (resp.headers.get("Content-Type") or "").lower()
+                # LibreChat 0.8.2+ two-step resumable streams: POST returns {"streamId":"..."}, then GET /api/agents/chat/stream/<streamId>
+                if "application/json" in ctype:
+                    meta_raw = resp.read().decode("utf-8", errors="replace")
+                    resp.close()
+                    meta = json.loads(meta_raw)
+                    sid = meta.get("streamId") or meta.get("stream_id") or ""
+                    if not sid:
+                        raise RuntimeError(f"Unexpected JSON from LibreChat chat: {meta_raw[:240]}")
+                    sreq = urllib.request.Request(
+                        f"{LIBRECHAT_URL}/api/agents/chat/stream/{sid}",
+                        headers={
+                            "Authorization": f"Bearer {tok}",
+                            "Accept": "text/event-stream",
+                            "Origin": LIBRECHAT_URL,
+                            "Referer": f"{LIBRECHAT_URL}/",
+                            "User-Agent": UA,
+                        },
+                        method="GET",
+                    )
+                    sresp = urllib.request.urlopen(sreq, timeout=90)
+                    return sresp, f"{ep}/{mid}"
                 return resp, f"{ep}/{mid}"
             except urllib.error.HTTPError as e:
                 if e.code == 401 and attempt == 0 and self.refresh_token:
