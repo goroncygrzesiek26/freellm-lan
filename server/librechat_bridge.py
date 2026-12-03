@@ -163,24 +163,70 @@ class LibreChatClient:
         return self.default_ep or "custom", self.default_model or rm or "default"
 
     @staticmethod
-    def format_messages(messages):
+    def format_messages(messages, tools=None, tool_choice=None):
+        blocks = []
+        if tools:
+            tool_specs = []
+            for tl in tools:
+                fn = tl.get("function") if isinstance(tl, dict) else None
+                if not fn:
+                    continue
+                spec = {"name": fn.get("name", ""), "description": fn.get("description", "")}
+                if fn.get("parameters"):
+                    spec["parameters"] = fn["parameters"]
+                tool_specs.append(spec)
+            if tool_specs:
+                force_hint = ""
+                if isinstance(tool_choice, dict) and tool_choice.get("function", {}).get("name"):
+                    force_hint = f"\nYou MUST call the tool `{tool_choice['function']['name']}` now."
+                elif tool_choice == "required":
+                    force_hint = "\nYou MUST call at least one tool now."
+                blocks.append(
+                    "[SYSTEM TOOL PROTOCOL]\n"
+                    "You have access to the following tools:\n"
+                    + json.dumps(tool_specs, ensure_ascii=False)
+                    + "\n\nWhen you need to invoke a tool, emit one or more blocks in this EXACT format:\n"
+                    "<tool_call>{\"name\":\"tool_name\",\"arguments\":{...}}</tool_call>\n"
+                    "Do NOT wrap <tool_call> in markdown code fences. Wait for <tool_result> before answering."
+                    + force_hint
+                )
+
         if not messages:
-            return "Hello"
-        if len(messages) == 1:
+            blocks.append("[USER]\nHello")
+            return "\n\n".join(blocks)
+
+        if len(messages) == 1 and not tools and not messages[0].get("tool_calls"):
             c = messages[0].get("content", "")
             return c if isinstance(c, str) else json.dumps(c)
-        lines = []
+
         for m in messages:
-            role = m.get("role", "user").upper()
+            role = m.get("role", "user").lower()
             c = m.get("content", "")
             if isinstance(c, list):
                 c = "\n".join(x.get("text", "") for x in c if isinstance(x, dict) and x.get("text"))
-            lines.append(f"[{role}]\n{c}")
-        return "\n\n".join(lines)
+            c = c or ""
+            if role == "tool":
+                cid = m.get("tool_call_id", "")
+                blocks.append(f"<tool_result id=\"{cid}\">\n{c}\n</tool_result>")
+            elif role == "assistant" and m.get("tool_calls"):
+                tc_strs = []
+                for tc in m["tool_calls"]:
+                    fn = tc.get("function") or {}
+                    args = fn.get("arguments", "{}")
+                    try:
+                        args_obj = json.loads(args) if isinstance(args, str) else args
+                    except Exception:
+                        args_obj = {}
+                    tc_strs.append("<tool_call>" + json.dumps({"name": fn.get("name", ""), "arguments": args_obj}, ensure_ascii=False) + "</tool_call>")
+                txt = (c + "\n" if c else "") + "\n".join(tc_strs)
+                blocks.append(f"[ASSISTANT]\n{txt}")
+            else:
+                blocks.append(f"[{role.upper()}]\n{c}")
+        return "\n\n".join(blocks)
 
-    def stream_chat(self, req_model, messages):
+    def stream_chat(self, req_model, messages, tools=None, tool_choice=None):
         ep, mid = self.resolve_target(req_model)
-        prompt_text = self.format_messages(messages)
+        prompt_text = self.format_messages(messages, tools=tools, tool_choice=tool_choice)
         builtin_eps = {"openAI", "anthropic", "google", "bedrock", "agents", "azureOpenAI", "assistants", "azureAssistants"}
         is_custom = ep not in builtin_eps
         url_ep = "custom" if is_custom else ep
@@ -289,6 +335,31 @@ class ThreadedServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     allow_reuse_address = True
 
 
+TOOL_CALL_RE = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.DOTALL)
+
+
+def extract_tool_calls(full_text):
+    """Parse <tool_call>{...}</tool_call> blocks into OpenAI tool_calls list + remaining clean text."""
+    calls = []
+    for idx, m in enumerate(TOOL_CALL_RE.finditer(full_text or "")):
+        try:
+            obj = json.loads(m.group(1))
+            name = str(obj.get("name") or "").strip()
+            if not name:
+                continue
+            args = obj.get("arguments", {})
+            args_str = args if isinstance(args, str) else json.dumps(args, ensure_ascii=False)
+            calls.append({
+                "id": f"call_lc_{int(time.time() * 1000)}_{idx}",
+                "type": "function",
+                "function": {"name": name, "arguments": args_str},
+            })
+        except Exception:
+            continue
+    clean_text = TOOL_CALL_RE.sub("", full_text or "").strip()
+    return clean_text, calls
+
+
 def make_handler(client):
     class Handler(http.server.BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -335,9 +406,11 @@ def make_handler(client):
             want_stream = bool(req.get("stream", False))
             req_model = req.get("model", "auto")
             messages = req.get("messages") or []
+            tools = req.get("tools") or None
+            tool_choice = req.get("tool_choice")
 
             try:
-                resp, resolved = client.stream_chat(req_model, messages)
+                resp, resolved = client.stream_chat(req_model, messages, tools=tools, tool_choice=tool_choice)
             except Exception as e:
                 self._send_json(502, {"error": {"message": str(e), "type": "upstream_error"}})
                 return
@@ -346,7 +419,8 @@ def make_handler(client):
             now = int(time.time())
             emitted_len = 0
 
-            if want_stream:
+            # When tools are provided, buffer full reply so we can cleanly extract <tool_call> blocks
+            if want_stream and not tools:
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream; charset=utf-8")
                 self.send_header("Cache-Control", "no-cache")
@@ -394,11 +468,47 @@ def make_handler(client):
                 finally:
                     resp.close()
                 full_text = "".join(parts)
-                self._send_json(200, {
-                    "id": cid, "object": "chat.completion", "created": now, "model": resolved,
-                    "choices": [{"index": 0, "message": {"role": "assistant", "content": full_text}, "finish_reason": "stop"}],
-                    "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
-                })
+                clean_text, parsed_calls = extract_tool_calls(full_text) if tools else (full_text, [])
+
+                if want_stream:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                    self.send_header("Cache-Control", "no-cache")
+                    self.send_header("Connection", "close")
+                    self.send_header("Access-Control-Allow-Origin", "*")
+                    self.end_headers()
+                    self.close_connection = True
+                    if clean_text:
+                        chunk = {
+                            "id": cid, "object": "chat.completion.chunk", "created": now, "model": resolved,
+                            "choices": [{"index": 0, "delta": {"role": "assistant", "content": clean_text}, "finish_reason": None}],
+                        }
+                        self.wfile.write(f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n".encode("utf-8"))
+                    if parsed_calls:
+                        tc_deltas = [
+                            {"index": idx, "id": tc["id"], "type": "function", "function": tc["function"]}
+                            for idx, tc in enumerate(parsed_calls)
+                        ]
+                        tchunk = {
+                            "id": cid, "object": "chat.completion.chunk", "created": now, "model": resolved,
+                            "choices": [{"index": 0, "delta": {"role": "assistant", "tool_calls": tc_deltas}, "finish_reason": None}],
+                        }
+                        self.wfile.write(f"data: {json.dumps(tchunk, ensure_ascii=False)}\n\n".encode("utf-8"))
+                    done_chunk = {
+                        "id": cid, "object": "chat.completion.chunk", "created": now, "model": resolved,
+                        "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls" if parsed_calls else "stop"}],
+                    }
+                    self.wfile.write(f"data: {json.dumps(done_chunk)}\n\ndata: [DONE]\n\n".encode("utf-8"))
+                    self.wfile.flush()
+                else:
+                    msg = {"role": "assistant", "content": clean_text if (clean_text or not parsed_calls) else None}
+                    if parsed_calls:
+                        msg["tool_calls"] = parsed_calls
+                    self._send_json(200, {
+                        "id": cid, "object": "chat.completion", "created": now, "model": resolved,
+                        "choices": [{"index": 0, "message": msg, "finish_reason": "tool_calls" if parsed_calls else "stop"}],
+                        "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+                    })
 
     return Handler
 
