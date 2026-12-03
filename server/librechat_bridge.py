@@ -26,6 +26,7 @@ import uuid
 LIBRECHAT_URL = os.environ.get("LIBRECHAT_URL", "https://chat.bharatcode.ai").rstrip("/")
 REFRESH_TOKEN = os.environ.get("REFRESH_TOKEN", "").strip()
 BEARER_TOKEN = os.environ.get("BEARER_TOKEN", "").strip()
+TOKEN_FILE = os.environ.get("TOKEN_FILE", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "librechat_token.json"))
 DEFAULT_ENDPOINT = os.environ.get("LIBRECHAT_ENDPOINT", "").strip()
 DEFAULT_MODEL = os.environ.get("LIBRECHAT_MODEL", "").strip()
 HOST = os.environ.get("HOST", "127.0.0.1")
@@ -36,12 +37,35 @@ UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chr
 class LibreChatClient:
     def __init__(self):
         self.lock = threading.RLock()
-        self.refresh_token = REFRESH_TOKEN
+        self.refresh_token = self._load_saved_token() or REFRESH_TOKEN
         self.jwt = BEARER_TOKEN
         self.jwt_ts = time.time() if BEARER_TOKEN else 0
         self.models_cache = []
         self.default_ep = DEFAULT_ENDPOINT
         self.default_model = DEFAULT_MODEL
+
+    def _load_saved_token(self):
+        try:
+            if os.path.exists(TOKEN_FILE):
+                with open(TOKEN_FILE, "r", encoding="utf-8") as f:
+                    d = json.load(f)
+                if d.get("url") == LIBRECHAT_URL and d.get("refreshToken"):
+                    return d["refreshToken"]
+        except Exception:
+            pass
+        return ""
+
+    def _save_token(self, rt):
+        if not rt:
+            return
+        try:
+            os.makedirs(os.path.dirname(TOKEN_FILE), exist_ok=True)
+            tmp = TOKEN_FILE + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"url": LIBRECHAT_URL, "refreshToken": rt, "updatedAt": int(time.time())}, f)
+            os.replace(tmp, TOKEN_FILE)
+        except Exception:
+            pass
 
     def refresh_jwt(self, force=False):
         with self.lock:
@@ -57,7 +81,7 @@ class LibreChatClient:
                 data=b"{}",
                 headers={
                     "Content-Type": "application/json",
-                    "Cookie": f"refreshToken={self.refresh_token}",
+                    "Cookie": f"refreshToken={self.refresh_token}; __Host-refreshToken={self.refresh_token}",
                     "Origin": LIBRECHAT_URL,
                     "Referer": f"{LIBRECHAT_URL}/",
                     "User-Agent": UA,
@@ -65,12 +89,14 @@ class LibreChatClient:
                 method="POST",
             )
             with urllib.request.urlopen(req, timeout=15) as r:
-                # Track rotated refreshToken cookie if server sends a new one
+                # Track rotated refreshToken / __Host-refreshToken cookie and persist immediately
                 for sc in r.headers.get_all("Set-Cookie") or []:
-                    m = re.search(r"refreshToken=([^;\s]+)", sc)
+                    m = re.search(r"(?:__Host-|__Secure-)?refreshToken=([^;\s]+)", sc)
                     if m and m.group(1):
                         self.refresh_token = m.group(1)
-                data = json.loads(r.read().decode("utf-8", errors="replace"))
+                        self._save_token(self.refresh_token)
+                raw = r.read().decode("utf-8", errors="replace")
+                data = json.loads(raw)
                 tok = data.get("token") or ""
                 if not tok:
                     raise RuntimeError(f"Refresh failed (no token in response): {data}")
