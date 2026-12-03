@@ -588,7 +588,7 @@ class ModelRouter:
             headers["Authorization"] = f"Bearer {key}"
         data = json.dumps(payload_dict).encode("utf-8")
         req = urllib.request.Request(url, data=data, headers=headers, method="POST")
-        return urllib.request.urlopen(req, timeout=60)
+        return urllib.request.urlopen(req, timeout=180)
 
     def execute_non_stream(self, req_body, endpoint_tag):
         req_model = req_body.get("model", "auto")
@@ -695,6 +695,10 @@ class ModelRouter:
                     resp = self._open_upstream(p, "/chat/completions", payload, api_key)
                     try:
                         on_stream_open(resp, fid)
+                    except (BrokenPipeError, ConnectionResetError):
+                        dt = int((time.time() - t0) * 1000)
+                        self.store.add_log(endpoint_tag, req_model, fid, 499, dt, "Client closed stream")
+                        return True
                     finally:
                         resp.close()
                     dt = int((time.time() - t0) * 1000)

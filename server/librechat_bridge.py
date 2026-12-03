@@ -479,9 +479,33 @@ def make_handler(client):
                 self.wfile.write(f"data: {json.dumps(done_chunk)}\n\ndata: [DONE]\n\n".encode("utf-8"))
                 self.wfile.flush()
             else:
+                if want_stream:
+                    # Send SSE headers immediately so upstream proxies (FreeLLM LAN / Cloudflare) don't time out while buffering tool_calls
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                    self.send_header("Cache-Control", "no-cache")
+                    self.send_header("Connection", "close")
+                    self.send_header("Access-Control-Allow-Origin", "*")
+                    self.end_headers()
+                    self.close_connection = True
+                    try:
+                        self.wfile.write(b": connected\n\n")
+                        self.wfile.flush()
+                    except (BrokenPipeError, ConnectionResetError):
+                        resp.close()
+                        return
+
                 parts = []
+                last_ping = time.time()
                 try:
                     for raw_line in resp:
+                        if want_stream and (time.time() - last_ping) >= 5.0:
+                            try:
+                                self.wfile.write(b": keepalive\n\n")
+                                self.wfile.flush()
+                            except (BrokenPipeError, ConnectionResetError):
+                                return
+                            last_ping = time.time()
                         line = raw_line.decode("utf-8", errors="replace").strip()
                         if not line.startswith("data:"):
                             continue
@@ -497,35 +521,31 @@ def make_handler(client):
                 clean_text, parsed_calls = extract_tool_calls(full_text) if tools else (full_text, [])
 
                 if want_stream:
-                    self.send_response(200)
-                    self.send_header("Content-Type", "text/event-stream; charset=utf-8")
-                    self.send_header("Cache-Control", "no-cache")
-                    self.send_header("Connection", "close")
-                    self.send_header("Access-Control-Allow-Origin", "*")
-                    self.end_headers()
-                    self.close_connection = True
-                    if clean_text:
-                        chunk = {
+                    try:
+                        if clean_text:
+                            chunk = {
+                                "id": cid, "object": "chat.completion.chunk", "created": now, "model": resolved,
+                                "choices": [{"index": 0, "delta": {"role": "assistant", "content": clean_text}, "finish_reason": None}],
+                            }
+                            self.wfile.write(f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n".encode("utf-8"))
+                        if parsed_calls:
+                            tc_deltas = [
+                                {"index": idx, "id": tc["id"], "type": "function", "function": tc["function"]}
+                                for idx, tc in enumerate(parsed_calls)
+                            ]
+                            tchunk = {
+                                "id": cid, "object": "chat.completion.chunk", "created": now, "model": resolved,
+                                "choices": [{"index": 0, "delta": {"role": "assistant", "tool_calls": tc_deltas}, "finish_reason": None}],
+                            }
+                            self.wfile.write(f"data: {json.dumps(tchunk, ensure_ascii=False)}\n\n".encode("utf-8"))
+                        done_chunk = {
                             "id": cid, "object": "chat.completion.chunk", "created": now, "model": resolved,
-                            "choices": [{"index": 0, "delta": {"role": "assistant", "content": clean_text}, "finish_reason": None}],
+                            "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls" if parsed_calls else "stop"}],
                         }
-                        self.wfile.write(f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n".encode("utf-8"))
-                    if parsed_calls:
-                        tc_deltas = [
-                            {"index": idx, "id": tc["id"], "type": "function", "function": tc["function"]}
-                            for idx, tc in enumerate(parsed_calls)
-                        ]
-                        tchunk = {
-                            "id": cid, "object": "chat.completion.chunk", "created": now, "model": resolved,
-                            "choices": [{"index": 0, "delta": {"role": "assistant", "tool_calls": tc_deltas}, "finish_reason": None}],
-                        }
-                        self.wfile.write(f"data: {json.dumps(tchunk, ensure_ascii=False)}\n\n".encode("utf-8"))
-                    done_chunk = {
-                        "id": cid, "object": "chat.completion.chunk", "created": now, "model": resolved,
-                        "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls" if parsed_calls else "stop"}],
-                    }
-                    self.wfile.write(f"data: {json.dumps(done_chunk)}\n\ndata: [DONE]\n\n".encode("utf-8"))
-                    self.wfile.flush()
+                        self.wfile.write(f"data: {json.dumps(done_chunk)}\n\ndata: [DONE]\n\n".encode("utf-8"))
+                        self.wfile.flush()
+                    except (BrokenPipeError, ConnectionResetError):
+                        return
                 else:
                     msg = {"role": "assistant", "content": clean_text if (clean_text or not parsed_calls) else None}
                     if parsed_calls:
