@@ -24,8 +24,9 @@ Provider and model catalog metadata is derived from [tashfeenahmed/freellmapi](h
   - 47 preconfigured providers & 400+ live chat models (including 6 keyless gateways: OVHcloud, Kilo Gateway, LLM7.io, AI Horde, Airforce, Pollinations).
   - Add custom OpenAI-compatible endpoints (e.g., local Ollama).
   - Self-hosted catalog updated daily via GitHub Actions (`scripts/update_catalog.py`) by probing public `/v1/models` endpoints directly — one-tap OTA sync in the app with zero external dependencies.
-- **Bilingual UI (PL / EN):**
+- **Bilingual UI (PL / EN) & Remote VPS Manager:**
   - Automatic system language detection plus instant `PL / EN` toggle in the dashboard.
+  - Built-in **Local / Remote VPS** switcher in the Android app so you can manage your cloud VPS (`https://...` + `ADMIN_PASSWORD`) directly from your phone without a browser.
 - **Android background reliability:**
   - Runs inside a `ForegroundService` (`connectedDevice`) with live notification, `WifiLock` + `WakeLock`, and **Battery Guard** (auto-stops at ≤10% battery unless charging).
   - Unified LAN API key (`Authorization: Bearer` or `X-API-Key`).

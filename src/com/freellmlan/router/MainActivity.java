@@ -261,5 +261,45 @@ public class MainActivity extends Activity {
                 else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             });
         }
+
+        @JavascriptInterface
+        public String remoteRequest(String baseUrl, String password, String method, String path, String bodyJson) {
+            try {
+                String cleanBase = (baseUrl == null ? "" : baseUrl.trim()).replaceAll("/+$", "");
+                if (cleanBase.endsWith("/v1")) cleanBase = cleanBase.substring(0, cleanBase.length() - 3);
+                if (cleanBase.isEmpty()) return "{\"error\":\"Empty remote URL\"}";
+                java.net.HttpURLConnection conn = (java.net.HttpURLConnection) new java.net.URL(cleanBase + path).openConnection();
+                conn.setRequestMethod(method == null ? "GET" : method.toUpperCase());
+                conn.setConnectTimeout(10000);
+                conn.setReadTimeout(45000);
+                conn.setRequestProperty("User-Agent", "FreeLLMLAN-Android/1.4");
+                conn.setRequestProperty("Accept", "application/json");
+                if (password != null && !password.isEmpty()) {
+                    String creds = "admin:" + password;
+                    String b64 = android.util.Base64.encodeToString(creds.getBytes(java.nio.charset.StandardCharsets.UTF_8), android.util.Base64.NO_WRAP);
+                    conn.setRequestProperty("Authorization", "Basic " + b64);
+                }
+                if ("POST".equalsIgnoreCase(method)) {
+                    conn.setDoOutput(true);
+                    conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                    byte[] out = (bodyJson == null ? "{}" : bodyJson).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                    try (java.io.OutputStream os = conn.getOutputStream()) {
+                        os.write(out);
+                    }
+                }
+                int code = conn.getResponseCode();
+                java.io.InputStream is = (code >= 200 && code < 300) ? conn.getInputStream() : conn.getErrorStream();
+                String resp = is != null ? RouterStore.readStream(is) : "";
+                if (code == 401) {
+                    return "{\"_remoteError\":\"HTTP 401 Unauthorized (check ADMIN_PASSWORD)\"}";
+                }
+                if (code < 200 || code >= 300) {
+                    return "{\"_remoteError\":" + JSONObject.quote("HTTP " + code + ": " + resp) + "}";
+                }
+                return resp;
+            } catch (Exception e) {
+                return "{\"_remoteError\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}";
+            }
+        }
     }
 }

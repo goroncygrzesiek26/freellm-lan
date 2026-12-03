@@ -127,7 +127,7 @@ public class LanHttpServer {
                 JSONObject pong = new JSONObject();
                 pong.put("ok", true);
                 pong.put("service", "FreeLLM LAN");
-                pong.put("version", "1.3.0");
+                pong.put("version", "1.4.0");
                 pong.put("modelsReady", store.buildStateJson().optInt("readyModelCount", 0));
                 sendJson(out, 200, pong.toString());
                 return;
