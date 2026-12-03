@@ -181,6 +181,9 @@ class LibreChatClient:
     def stream_chat(self, req_model, messages):
         ep, mid = self.resolve_target(req_model)
         prompt_text = self.format_messages(messages)
+        builtin_eps = {"openAI", "anthropic", "google", "bedrock", "agents", "azureOpenAI", "assistants", "azureAssistants"}
+        is_custom = ep not in builtin_eps
+        url_ep = "custom" if is_custom else ep
         payload = {
             "text": prompt_text,
             "sender": "User",
@@ -191,15 +194,17 @@ class LibreChatClient:
             "messageId": str(uuid.uuid4()),
             "error": False,
             "endpoint": ep,
+            "endpointType": "custom" if is_custom else ep,
             "model": mid,
+            "key": "never",
             "isTemporary": True,
         }
         data = json.dumps(payload).encode("utf-8")
 
         for attempt in range(2):
             tok = self.refresh_jwt(force=(attempt == 1))
-            # LibreChat 0.8+ uses /api/agents/chat/<endpoint>
-            url = f"{LIBRECHAT_URL}/api/agents/chat/{ep}"
+            # LibreChat 0.8+ uses /api/agents/chat/custom for custom endpoints (e.g. BharatCode)
+            url = f"{LIBRECHAT_URL}/api/agents/chat/{url_ep}"
             req = urllib.request.Request(
                 url,
                 data=data,
