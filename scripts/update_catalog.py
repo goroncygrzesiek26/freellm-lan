@@ -297,6 +297,36 @@ def discover_xkiro(meta_map):
     return out
 
 
+def discover_unorouter(meta_map):
+    raw = fetch_json("https://api.unorouter.com/v1/models")
+    out = []
+    for m in raw.get("data", []):
+        mid = m.get("id", "")
+        if not mid or ":free" not in mid.lower():
+            continue
+        eps = set(m.get("supported_endpoint_types") or [])
+        if eps and ("openai" not in eps or any(x in eps for x in ("embedding", "image-generation", "audio", "tts"))):
+            continue
+        if not is_chat_model(mid, m.get("name") or ""):
+            continue
+        ex = meta_map.get(("unorouter", mid))
+        ir, sr = infer_rank(mid, ex)
+        ctx = 1000000 if "[1m]" in mid.lower() else (m.get("context_length") or (ex.get("contextWindow", 128000) if ex else 128000))
+        out.append({
+            "platform": "unorouter",
+            "modelId": mid,
+            "displayName": clean_display_name(mid, m.get("name"), "UnoRouter Free"),
+            "intelligenceRank": ir,
+            "speedRank": sr,
+            "sizeLabel": ex.get("sizeLabel", "Free") if ex else "Free",
+            "contextWindow": int(ctx) if ctx else 128000,
+            "quotaLabel": "UnoRouter free tier",
+            "supportsTools": True,
+            "supportsVision": "vl" in mid.lower() or "vision" in mid.lower() or "omni" in mid.lower(),
+        })
+    return out
+
+
 LIVE_DISCOVERERS = {
     "kilo": discover_kilo,
     "ovh": discover_ovh,
@@ -306,6 +336,7 @@ LIVE_DISCOVERERS = {
     "pollinations": discover_pollinations,
     "openrouter": discover_openrouter,
     "xkiro": discover_xkiro,
+    "unorouter": discover_unorouter,
 }
 
 
