@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.17",
+  "version": "2026.12.18",
   "source": "https://github.com/goroncygrzesiek26/freellm-lan",
   "providers": [
     {
@@ -420,30 +420,6 @@
     },
     {
       "platform": "unorouter",
-      "modelId": "deepseek-v4-flash-0731:free",
-      "displayName": "Deepseek v4 flash 0731 (UnoRouter Free)",
-      "intelligenceRank": 22,
-      "speedRank": 14,
-      "sizeLabel": "Free",
-      "contextWindow": 1000000,
-      "quotaLabel": "UnoRouter free tier",
-      "supportsTools": true,
-      "supportsVision": false
-    },
-    {
-      "platform": "unorouter",
-      "modelId": "deepseek-v4.1-flash-1017:free",
-      "displayName": "Deepseek v4.1 flash 1017 (UnoRouter Free)",
-      "intelligenceRank": 22,
-      "speedRank": 14,
-      "sizeLabel": "Free",
-      "contextWindow": 1000000,
-      "quotaLabel": "UnoRouter free tier",
-      "supportsTools": true,
-      "supportsVision": false
-    },
-    {
-      "platform": "unorouter",
       "modelId": "deepseek-v4.1-flash:free",
       "displayName": "Deepseek v4.1 flash (UnoRouter Free)",
       "intelligenceRank": 22,
@@ -552,8 +528,32 @@
     },
     {
       "platform": "unorouter",
+      "modelId": "qwen3.8-27b-uncensored:free",
+      "displayName": "Qwen3.8 27b uncensored (UnoRouter Free)",
+      "intelligenceRank": 22,
+      "speedRank": 14,
+      "sizeLabel": "Free",
+      "contextWindow": 262100,
+      "quotaLabel": "UnoRouter free tier",
+      "supportsTools": true,
+      "supportsVision": false
+    },
+    {
+      "platform": "unorouter",
       "modelId": "qwen3.8-27b:free",
       "displayName": "Qwen3.8 27b (UnoRouter Free)",
+      "intelligenceRank": 22,
+      "speedRank": 14,
+      "sizeLabel": "Free",
+      "contextWindow": 262100,
+      "quotaLabel": "UnoRouter free tier",
+      "supportsTools": true,
+      "supportsVision": false
+    },
+    {
+      "platform": "unorouter",
+      "modelId": "qwen3.8-flash-next:free",
+      "displayName": "Qwen3.8 flash next (UnoRouter Free)",
       "intelligenceRank": 22,
       "speedRank": 14,
       "sizeLabel": "Free",
@@ -929,7 +929,7 @@
       "intelligenceRank": 32,
       "speedRank": 10,
       "sizeLabel": "Free",
-      "contextWindow": 1048576,
+      "contextWindow": 262144,
       "quotaLabel": "UnoRouter free tier",
       "supportsTools": true,
       "supportsVision": false
@@ -1163,18 +1163,6 @@
       "supportsVision": true
     },
     {
-      "platform": "llm7",
-      "modelId": "minimax-m2.7",
-      "displayName": "Minimax m2.7 (LLM7)",
-      "intelligenceRank": 42,
-      "speedRank": 6,
-      "sizeLabel": "Turbo",
-      "contextWindow": 180000,
-      "quotaLabel": "Keyless free (~1 req/s)",
-      "supportsTools": true,
-      "supportsVision": false
-    },
-    {
       "platform": "openrouter",
       "modelId": "openrouter/free",
       "displayName": "Free Models Router (OpenRouter Free)",
@@ -1250,6 +1238,18 @@
       "platform": "unorouter",
       "modelId": "agnes-3.0-flash:free",
       "displayName": "Agnes 3.0 flash (UnoRouter Free)",
+      "intelligenceRank": 42,
+      "speedRank": 6,
+      "sizeLabel": "Free",
+      "contextWindow": 1000000,
+      "quotaLabel": "UnoRouter free tier",
+      "supportsTools": true,
+      "supportsVision": false
+    },
+    {
+      "platform": "unorouter",
+      "modelId": "gemini-2.5-flash:free",
+      "displayName": "Gemini 2.5 flash (UnoRouter Free)",
       "intelligenceRank": 42,
       "speedRank": 6,
       "sizeLabel": "Free",
@@ -1356,24 +1356,24 @@
     },
     {
       "platform": "unorouter",
-      "modelId": "minicpm5-2b:free",
-      "displayName": "Minicpm5 2b (UnoRouter Free)",
+      "modelId": "mimo-v2.6-flash:free",
+      "displayName": "Mimo v2.6 flash (UnoRouter Free)",
       "intelligenceRank": 42,
       "speedRank": 6,
       "sizeLabel": "Free",
-      "contextWindow": 131072,
+      "contextWindow": 1000000,
       "quotaLabel": "UnoRouter free tier",
       "supportsTools": true,
       "supportsVision": false
     },
     {
       "platform": "unorouter",
-      "modelId": "minimax-m2.7:free",
-      "displayName": "Minimax m2.7 (UnoRouter Free)",
+      "modelId": "minicpm5-2b:free",
+      "displayName": "Minicpm5 2b (UnoRouter Free)",
       "intelligenceRank": 42,
       "speedRank": 6,
       "sizeLabel": "Free",
-      "contextWindow": 204800,
+      "contextWindow": 131072,
       "quotaLabel": "UnoRouter free tier",
       "supportsTools": true,
       "supportsVision": false
@@ -3216,6 +3216,18 @@
     },
     {
       "platform": "aihorde",
+      "modelId": "koboldcpp/L3-Super-Nova-RP-8B",
+      "displayName": "L3 Super Nova RP 8B (AI Horde)",
+      "intelligenceRank": 55,
+      "speedRank": 25,
+      "sizeLabel": "Community",
+      "contextWindow": 8192,
+      "quotaLabel": "Keyless volunteer crowd",
+      "supportsTools": false,
+      "supportsVision": false
+    },
+    {
+      "platform": "aihorde",
       "modelId": "koboldcpp/mini-magnum-12b-v1.1",
       "displayName": "Mini magnum 12b v1.1 (AI Horde)",
       "intelligenceRank": 55,
@@ -3576,6 +3588,18 @@
     },
     {
       "platform": "aihorde",
+      "modelId": "koboldcpp/debug-Vesper-26B-A4B-Nocturne.i1-Q4_K_M_hb16",
+      "displayName": "Debug Vesper 26B A4B Nocturne.i1 Q4 K M hb16 (AI Horde)",
+      "intelligenceRank": 65,
+      "speedRank": 25,
+      "sizeLabel": "Community",
+      "contextWindow": 12288,
+      "quotaLabel": "Keyless volunteer crowd",
+      "supportsTools": false,
+      "supportsVision": false
+    },
+    {
+      "platform": "aihorde",
       "modelId": "koboldcpp/G4-MeroMero-26B-A4B-it-uncensored-heretic",
       "displayName": "G4 MeroMero 26B A4B it uncensored heretic (AI Horde)",
       "intelligenceRank": 65,
@@ -3593,7 +3617,7 @@
       "intelligenceRank": 65,
       "speedRank": 25,
       "sizeLabel": "Community",
-      "contextWindow": 16384,
+      "contextWindow": 5120,
       "quotaLabel": "Keyless volunteer crowd",
       "supportsTools": false,
       "supportsVision": false
@@ -3605,7 +3629,19 @@
       "intelligenceRank": 65,
       "speedRank": 25,
       "sizeLabel": "Community",
-      "contextWindow": 4096,
+      "contextWindow": 32768,
+      "quotaLabel": "Keyless volunteer crowd",
+      "supportsTools": false,
+      "supportsVision": false
+    },
+    {
+      "platform": "aihorde",
+      "modelId": "koboldcpp/Gemma-4-E4B-Uncensored-HauhauCS-Aggressive-Q2_K_P",
+      "displayName": "Gemma 4 E4B Uncensored HauhauCS Aggressive Q2 K P (AI Horde)",
+      "intelligenceRank": 65,
+      "speedRank": 25,
+      "sizeLabel": "Community",
+      "contextWindow": 262144,
       "quotaLabel": "Keyless volunteer crowd",
       "supportsTools": false,
       "supportsVision": false
@@ -3666,18 +3702,6 @@
       "speedRank": 25,
       "sizeLabel": "Community",
       "contextWindow": 4096,
-      "quotaLabel": "Keyless volunteer crowd",
-      "supportsTools": false,
-      "supportsVision": false
-    },
-    {
-      "platform": "aihorde",
-      "modelId": "koboldcpp/LFM3-1.7B-Q8_0.gguf",
-      "displayName": "LFM3 1.7B Q8 0.gguf (AI Horde)",
-      "intelligenceRank": 65,
-      "speedRank": 25,
-      "sizeLabel": "Community",
-      "contextWindow": 16384,
       "quotaLabel": "Keyless volunteer crowd",
       "supportsTools": false,
       "supportsVision": false
@@ -3780,36 +3804,12 @@
     },
     {
       "platform": "aihorde",
-      "modelId": "koboldcpp/Qwen3.5-2B",
-      "displayName": "Qwen3.5 2B (AI Horde)",
-      "intelligenceRank": 65,
-      "speedRank": 25,
-      "sizeLabel": "Community",
-      "contextWindow": 8192,
-      "quotaLabel": "Keyless volunteer crowd",
-      "supportsTools": false,
-      "supportsVision": false
-    },
-    {
-      "platform": "aihorde",
-      "modelId": "koboldcpp/Qwen3.5-35B-A3B-heretic-v2",
-      "displayName": "Qwen3.5 35B A3B heretic v2 (AI Horde)",
+      "modelId": "koboldcpp/Qwen3-Coder-Next",
+      "displayName": "Qwen3 Coder Next (AI Horde)",
       "intelligenceRank": 65,
       "speedRank": 25,
       "sizeLabel": "Community",
       "contextWindow": 32768,
-      "quotaLabel": "Keyless volunteer crowd",
-      "supportsTools": false,
-      "supportsVision": false
-    },
-    {
-      "platform": "aihorde",
-      "modelId": "koboldcpp/Qwen4-35B-A3B-RP-Uncensored.Q8_0",
-      "displayName": "Qwen4 35B A3B RP Uncensored.Q8 0 (AI Horde)",
-      "intelligenceRank": 65,
-      "speedRank": 25,
-      "sizeLabel": "Community",
-      "contextWindow": 65536,
       "quotaLabel": "Keyless volunteer crowd",
       "supportsTools": false,
       "supportsVision": false
@@ -3918,6 +3918,18 @@
       "speedRank": 12,
       "sizeLabel": "Free",
       "contextWindow": 1048576,
+      "quotaLabel": "Keyless free (200 req/hr/IP)",
+      "supportsTools": true,
+      "supportsVision": false
+    },
+    {
+      "platform": "kilo",
+      "modelId": "~recursive/flint-latest:free",
+      "displayName": "Recursive: Flint Latest (free) (Kilo Free)",
+      "intelligenceRank": 65,
+      "speedRank": 12,
+      "sizeLabel": "Free",
+      "contextWindow": 262144,
       "quotaLabel": "Keyless free (200 req/hr/IP)",
       "supportsTools": true,
       "supportsVision": false
@@ -4326,6 +4338,18 @@
       "speedRank": 12,
       "sizeLabel": "Free",
       "contextWindow": 1000000,
+      "quotaLabel": "UnoRouter free tier",
+      "supportsTools": true,
+      "supportsVision": false
+    },
+    {
+      "platform": "unorouter",
+      "modelId": "mistral-small-3.2:free",
+      "displayName": "Mistral small 3.2 (UnoRouter Free)",
+      "intelligenceRank": 65,
+      "speedRank": 12,
+      "sizeLabel": "Free",
+      "contextWindow": 128000,
       "quotaLabel": "UnoRouter free tier",
       "supportsTools": true,
       "supportsVision": false
